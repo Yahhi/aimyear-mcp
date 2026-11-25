@@ -2,6 +2,13 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.16.0: MCP protocol revision 2026-07-28 next to 2025-06-18 and 2025-11-25, and the /aim
+skill through Skills over MCP. A client that speaks 2026-07-28 (Claude Code 2.1.331+) gets
+`server/discover` and the `io.modelcontextprotocol/skills` extension: `skills/list` and
+`skills/get` give `skill://aim/SKILL.md` with its digest, so Claude Code shows `/aimyear:aim`.
+`server/discover` and the skill methods answer without sign-in (they were refused with 401);
+tools still need it. Clients that start with `initialize` get exactly what they got before.
+
 0.15.0: `send_feedback`, and error reports to problems.dev. An agent can tell the AimYear
 maintainers when a tool was missing, broken or confusing (`task`, `kind`, `impact`,
 `description`, optional `tool_name`), at most once per task; the tool is ported from

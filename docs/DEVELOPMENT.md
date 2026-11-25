@@ -10,8 +10,39 @@ and every connected AI share one account and one history. Guest (anonymous) acco
 be connected. Every tool acts as one signed-in person; see [ACCESS.md](ACCESS.md).
 
 Without a token, the server describes itself (`initialize`, `tools/list`, `prompts/list`,
-`ping`); everything else answers `401` with a `WWW-Authenticate` header pointing at
+`ping`, the /aim skill, and on 2026-07-28 `server/discover`, `skills/list`, `skills/get`);
+everything else answers `401` with a `WWW-Authenticate` header pointing at
 `/.well-known/oauth-protected-resource/mcp`.
+
+### Two protocol eras on one endpoint (0.16)
+
+`POST /mcp` serves both. A request that carries the 2026-07-28 envelope
+(`params._meta["io.modelcontextprotocol/protocolVersion"]` and the `MCP-Protocol-Version`
+header) goes to `@modelcontextprotocol/server` 2.x (`src/modern.ts`: `createMcpHandler` with
+`legacy: 'reject'`, JSON answers only). Everything else, starting with `initialize`, goes to the
+`@modelcontextprotocol/sdk` 1.x wiring exactly as before. The branch is v2's own
+`isLegacyRequest`, after the Origin check and the sign-in gate, which are the same for both.
+`buildServer` registers the same tools, prompts and resource on either SDK's `McpServer`.
+
+On 2026-07-28 the server also publishes the /aim skill through the Skills extension (SEP-2640):
+`skill://aim/SKILL.md`, built from the same `SKILL` string as the `aim` prompt and the
+`aimyear://skill/aim` resource; the SDK computes the digest and size from those bytes. 2025
+clients do not see it (the extension needs 2026-07-28). The decision is `docs/skills.md` in the
+AimYear project. `listChanged` is false on 2026-07-28 so clients don't hold a
+`subscriptions/listen` stream open. The call log adds `app` (from the envelope) and `proto` to
+2026-07-28 rows.
+
+Check it locally (no credentials needed for these):
+
+```bash
+curl -s localhost:8787/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: skills/list' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"skills/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"curl","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
+```
+
+The MCP Inspector CLI (2.16) connects with `initialize` only, so its `--method skills/list
+--verify` reports `skills_unsupported` here; a v2 `Client` with `versionNegotiation: { mode:
+'auto' }` and `SkillsClient` from `@modelcontextprotocol/client/ext/skills` verifies the skill.
 
 ### Retry-safe writes for apps (0.7)
 
@@ -127,6 +158,7 @@ Sandbox setup (sandbox-vendors.paddle.com, and the RevenueCat project the server
 | `src/access.ts` | One table: every MCP method, tool and route → public / auth / admin, with the reason. Every gate reads it. |
 | `src/oauth.ts` | OAuth storage in Firestore (codes and tokens stored as SHA-256 hashes) and the sign-in/consent page. The protocol itself is the MCP SDK's `mcpAuthRouter`. |
 | `src/calllog.ts` | One structured log line per MCP call: method, tool, ok, error code, latency, user, client. Never argument values. |
+| `src/modern.ts` | Protocol revision 2026-07-28 next to the 2025 wiring: the SDK 2.x handler, the routing predicate, the skills catalog. |
 | `src/tools.ts` | Tool registration, annotations (read-only / destructive / idempotent) and the server instructions. |
 | `src/service.ts`, `src/domain/` | The rules: goal rubric, classification, attention, plans, sessions. |
 | `src/social/` | Posting progress: the draft (`draft.ts`), the WIP and Bluesky clients (`clients.ts`), credential sealing (`crypto.ts`), connect / check / post / evening offer (`service.ts`). |

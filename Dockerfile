@@ -11,7 +11,7 @@ ENV NODE_ENV=production
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
-# The /aim skill, served as the `aim` prompt and the aimyear://skill/aim resource.
+# The /aim skill, served as the `aim` prompt, the aimyear://skill/aim resource and skill://aim/SKILL.md.
 COPY skills ./skills
 EXPOSE 8080
 CMD ["node", "dist/index.js", "--http"]

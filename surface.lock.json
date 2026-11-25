@@ -1,6 +1,6 @@
 {
-  "version": "0.15.0",
-  "sha256": "6afc56b944b8857125fe4269d20b82b5cc07083660e028ebbb50db2ea3734bc5",
+  "version": "0.16.0",
+  "sha256": "e5610990b48d2881b2339f5d234f09e7f8966a9d9f11cae51e9ea0e01e8ad73c",
   "tools": 61,
   "prompts": 3
 }

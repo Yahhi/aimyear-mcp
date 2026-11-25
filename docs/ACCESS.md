@@ -17,8 +17,13 @@ aim, plan, timer or history needs a sign-in. Anything not listed needs a sign-in
 | `prompts/get` | public | fixed prompt text, the same for everyone |
 | `resources/list` | public | resource names; only the public /aim skill is listed |
 | `resources/templates/list` | public | resource templates; none are private |
-| `resources/read` | public | the /aim skill text, the same for everyone and public in the repo |
+| `resources/read` | public | the /aim skill text (aimyear://skill/aim and skill://aim/SKILL.md), the same for everyone and public in the repo; no resource holds a person's data |
 | `tools/call` | auth | every tool reads or writes one person's private aim, plan, timer or history |
+| `server/discover` | public | 2026-07-28: supported versions, capabilities, server name and instructions, the same as initialize |
+| `skills/list` | public | 2026-07-28 Skills extension: the /aim skill's name, description, file URI, size and SHA-256; the skill is public in the repo |
+| `skills/get` | public | 2026-07-28 Skills extension: the same entry as skills/list for one skill URI; unknown URIs get -32602 |
+| `resources/directory/read` | public | 2026-07-28 Skills extension (directoryRead): the file names in a skill folder (skill://aim holds only SKILL.md); no resource holds a person's data |
+| `subscriptions/listen` | auth | 2026-07-28: a long-lived stream of list-change notifications; the server never changes its lists at run time, and an open stream costs an instance, so only signed-in clients |
 
 ## Tools
 

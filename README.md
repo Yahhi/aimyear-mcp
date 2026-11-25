@@ -33,7 +33,8 @@ my week?"*.
 
 The method the agent follows is in [skills/aim/SKILL.md](skills/aim/SKILL.md). The server
 also serves it as the prompt `aim` and the resource `aimyear://skill/aim`, so a client
-without the skill installed still gets it.
+without the skill installed still gets it, and to clients on MCP 2026-07-28 as the skill
+`skill://aim/SKILL.md` (Skills over MCP), which Claude Code shows as `/aimyear:aim`.
 
 ## Free and Pro
 

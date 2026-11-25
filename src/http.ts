@@ -23,7 +23,8 @@ import { tick, pullDesktop } from './notifier.js';
 import { reportLive, syncLive, type SendLive } from './live.js';
 import { isPublicBody } from './access.js';
 import { FirestoreOAuthProvider, SCOPE } from './oauth.js';
-import { instrument, logRefused, type CallContext } from './calllog.js';
+import { instrument, logModern, logRefused, type CallContext } from './calllog.js';
+import { isModern, modernHandler, newModernServer, requestAuth, webRequest } from './modern.js';
 import * as problems from './problems.js';
 import { VERSION } from './version.js';
 import { ConflictError, NotFoundError, SocialService, type SocialDeps } from './social/service.js';
@@ -40,8 +41,16 @@ import { checkoutConfig, checkoutCsp, checkoutInfoPage, checkoutPage, newNonce, 
 /** Who is calling, for the record: the agent's name on sessions, and the OAuth client id. */
 export interface Caller { agent?: () => Promise<string | undefined>; clientId?: string; accountBackend?: AccountBackend; storeFor?: (uid: string) => Store; sendLive?: SendLive; proOffer?: ProOffer }
 
-export function buildServer(uid: string | null, clientSessionId: string, workplace: Workplace, socialDeps?: SocialDeps, caller: Caller = {}) {
-  const server = new McpServer({ name: 'aimyear', version: VERSION }, { instructions: INSTRUCTIONS });
+/**
+ * One request's server: the 2025-era McpServer (SDK 1.x) by default; src/modern.ts passes the
+ * 2026-07-28 one (SDK 2.x). Either way the same tools, prompts, resource and instructions.
+ */
+export function buildServer(uid: string | null, clientSessionId: string, workplace: Workplace, socialDeps?: SocialDeps, caller?: Caller): McpServer;
+export function buildServer<S>(uid: string | null, clientSessionId: string, workplace: Workplace, socialDeps: SocialDeps | undefined, caller: Caller, make: () => S): S;
+export function buildServer(uid: string | null, clientSessionId: string, workplace: Workplace, socialDeps?: SocialDeps, caller: Caller = {}, make?: () => unknown) {
+  // registerTools only calls registerTool / registerPrompt / registerResource, which both SDKs
+  // have with the same arguments (2.x wraps the raw zod shapes itself; there is one zod).
+  const server = (make ? make() : new McpServer({ name: 'aimyear', version: VERSION }, { instructions: INSTRUCTIONS })) as McpServer;
   if (!uid) { registerTools(server, null, null, null); return server; }
   const store = caller.storeFor ? caller.storeFor(uid) : new Store(uid);
   const svc = new AimService(store, clientSessionId, workplace, caller.agent);
@@ -114,6 +123,7 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
   const resourceUrl = new URL('/mcp', baseUrl);
   const oauth = provider ?? new FirestoreOAuthProvider(resourceUrl);
   const resourceMetadata = getOAuthProtectedResourceMetadataUrl(resourceUrl);
+  const modern = modernHandler();
   const app = express();
   app.set('trust proxy', 1); // Cloud Run: one Google front end in front of us
   app.disable('x-powered-by');
@@ -284,8 +294,25 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
       return;
     }
     const workplace = (req.header('x-aimyear-workplace') as Workplace) ?? 'mobile';
+    const caller: Caller = signedIn ? { agent: signedIn.agent, clientId: signedIn.clientId, accountBackend: accounts(), storeFor, sendLive, proOffer: proOffer(signedIn.uid, baseUrl, checkout, uid => proCheck().isPro(uid)) } : {};
+    const sessionLabel = signedIn ? `remote:${signedIn.client}` : 'anonymous';
+
+    // 2026-07-28 traffic (src/modern.ts): the SDK 2.x handler, with skills. Everything else below, unchanged.
+    const web = webRequest(new URL(req.originalUrl, baseUrl).href, req.headers, req.body);
+    if (await isModern(web, req.body)) {
+      const t0 = Date.now();
+      const build = () => buildServer(signedIn?.uid ?? null, sessionLabel, workplace, socialDeps, caller, newModernServer);
+      const answer = await modern.fetch(web, { parsedBody: req.body, authInfo: requestAuth(build, ctx.client) });
+      const text = await answer.text();
+      await logModern(req.body, text, ctx, Date.now() - t0);
+      res.status(answer.status);
+      answer.headers.forEach((v, k) => { if (k !== 'content-length') res.setHeader(k, v); });
+      res.send(text);
+      return;
+    }
+
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    const server = buildServer(signedIn?.uid ?? null, signedIn ? `remote:${signedIn.client}` : 'anonymous', workplace, socialDeps, signedIn ? { agent: signedIn.agent, clientId: signedIn.clientId, accountBackend: accounts(), storeFor, sendLive, proOffer: proOffer(signedIn.uid, baseUrl, checkout, uid => proCheck().isPro(uid)) } : {});
+    const server = buildServer(signedIn?.uid ?? null, sessionLabel, workplace, socialDeps, caller);
     instrument(transport, req.body, ctx);
     res.on('close', () => { transport.close().catch(() => {}); server.close().catch(() => {}); });
     await server.connect(transport);

@@ -82,3 +82,39 @@ export function instrument(transport: Transport, body: unknown, ctx: CallContext
     };
   } catch { /* never fail the request */ }
 }
+
+/**
+ * The same log line for a 2026-07-28 request (src/modern.ts), read from the JSON answer the
+ * SDK 2.x handler produced. Each such request names its client in params._meta, so `app` is
+ * filled on every call (2025 clients name it on initialize only), and `proto` says which
+ * revision the call used.
+ */
+export async function logModern(body: unknown, answer: string, ctx: CallContext, ms: number) {
+  try {
+    let parsed: unknown = null;
+    try { parsed = answer ? JSON.parse(answer) : null; } catch { /* not JSON: logged as a failure below */ }
+    const replies = (Array.isArray(parsed) ? parsed : [parsed]).filter(m => m && typeof m === 'object') as any[];
+    const msgs = (Array.isArray(body) ? body : [body]).filter(m => m && typeof m === 'object') as any[];
+    for (const [seq, m] of msgs.entries()) {
+      if (m.id === undefined || typeof m.method !== 'string' || SKIP(m.method)) continue;
+      const meta = m.params?._meta ?? {};
+      const info = meta['io.modelcontextprotocol/clientInfo'];
+      const app = info ? `${info.name ?? '?'}/${info.version ?? '?'}`.slice(0, 60) : undefined;
+      const proto = typeof meta['io.modelcontextprotocol/protocolVersion'] === 'string' ? String(meta['io.modelcontextprotocol/protocolVersion']).slice(0, 20) : undefined;
+      const isCall = m.method === 'tools/call';
+      const reply = replies.find(r => r.id === m.id) ?? (replies.length === 1 && replies[0].id === null ? replies[0] : undefined);
+      const error = reply?.error;
+      const toolError = !error && reply?.result?.isError === true;
+      let err: string | null = null;
+      if (!reply) err = 'no_answer';
+      else if (error) err = `rpc_${error.code}`;
+      else if (toolError) {
+        const text = String(reply.result?.content?.[0]?.text ?? '');
+        err = /Sign in to AimYear/.test(text) ? 'not_signed_in' : /Input validation error/.test(text) ? 'invalid_arguments' : 'tool_error';
+      }
+      const ok = err === null;
+      emit({ ...ctx, ...(app ? { app } : {}), ...(proto ? { proto } : {}), method: m.method, tool: isCall ? String(m.params?.name ?? '') : null, args: isCall ? summariseArgs(m.params?.arguments) : null, ok, err, ms, seq });
+      if (isCall) await recordCall(String(m.params?.name ?? ''), ok, err);
+    }
+  } catch { /* logging must never fail a request */ }
+}
