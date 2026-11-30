@@ -109,7 +109,7 @@ aim, plan, timer or history needs a sign-in. Anything not listed needs a sign-in
 | `GET /social/auto-posts` | auth | the person's automatic WIP todos of a day, for the app (Bearer token) |
 | `POST /social/auto-posts/:id/cancel` | auth | Cancel on the person's automatic WIP todo: it does not post (Bearer token) |
 | `POST /social/auto-posts/:id/edit` | auth | Edit on the person's automatic WIP todo: their text, posted at once on their WIP (Bearer token, Pro) |
-| `POST /tick/:token` | admin | scheduler: delivers due reminders and automatic WIP todos for everyone |
+| `POST /tick/:token` | admin | scheduler: delivers due reminders, automatic WIP todos and gift emails for everyone |
 | `POST /desktop/reminders` | auth | a desktop app takes the person's due reminders (Bearer token) |
 | `POST /desktop/reminders/action` | auth | Break or Snooze on the person's stand-up reminder (Bearer token) |
 | `POST /devices/live-activity` | auth | the person's iPhone reports its Live Activity tokens for the running timer (Bearer token, Pro) |
@@ -121,7 +121,10 @@ aim, plan, timer or history needs a sign-in. Anything not listed needs a sign-in
 | `GET /email/unsubscribe` | public | the weekly review email's unsubscribe link: a confirm page; the signed token (HMAC of the uid) is the proof, no sign-in |
 | `POST /email/unsubscribe` | public | one-click unsubscribe (RFC 8058): turns off the weekly review email of the uid in the signed token, nothing else |
 | `GET /pro/checkout` | public | the web checkout for Pro: the signed link (HMAC of the uid and an expiry an hour ahead) is the proof, no sign-in; it only buys for that uid and shows that account's email |
-| `POST /paddle/webhook` | public | Paddle notifications (transaction.completed): Paddle's HMAC signature with PADDLE_WEBHOOK_SECRET is the proof; a paid AimYear Pro transaction is posted to RevenueCat, anything else is ignored |
+| `POST /paddle/webhook` | public | Paddle notifications (transaction.completed): Paddle's HMAC signature with PADDLE_WEBHOOK_SECRET is the proof; a paid AimYear Pro transaction is posted to RevenueCat, a paid gift becomes a gift record with a code, an approved full refund of a gift voids its code or revokes its promotional Pro; anything else is ignored |
+| `GET /gift` | public | the gift page: the order form and Paddle's checkout for the one-time gift price; reads nothing, writes nothing (the order travels in Paddle's custom data) |
+| `GET /gift/redeem` | public | the redeem page: shows the code from the link and signs in with Firebase in the browser; reads nothing, writes nothing |
+| `POST /gift/redeem` | auth | redeems a gift code for the signed-in person: three months of promotional Pro in RevenueCat for that uid only, once per code (Bearer token) |
 | `POST /revenuecat/webhook` | admin | RevenueCat subscription events; the Authorization header must equal REVENUECAT_WEBHOOK_AUTH |
 | `GET /.well-known/oauth-authorization-server` | public | OAuth discovery (RFC 8414) |
 | `GET /.well-known/oauth-protected-resource` | public | OAuth discovery (RFC 9728) |

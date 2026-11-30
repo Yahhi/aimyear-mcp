@@ -2,6 +2,13 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+Gifts (no MCP change, the version stays 0.16.0): 3 months of AimYear Pro for someone else,
+$19.99 paid once on the web. `GET /gift` sells it through Paddle; the buyer gets the code by
+email, the recipient gets it on the chosen day; `GET /gift/redeem` and `POST /gift/redeem`
+(Bearer, the app's Firebase sign-in works) turn on three months of promotional Pro in
+RevenueCat for the signed-in account. Errors carry `code` (`invalid_code`,
+`already_redeemed`, `refunded`, `busy`, `already_pro`). An app sees the gift as ordinary Pro.
+
 0.16.0: MCP protocol revision 2026-07-28 next to 2025-06-18 and 2025-11-25, and the /aim
 skill through Skills over MCP. A client that speaks 2026-07-28 (Claude Code 2.1.331+) gets
 `server/discover` and the `io.modelcontextprotocol/skills` extension: `skills/list` and

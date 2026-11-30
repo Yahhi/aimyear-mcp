@@ -22,7 +22,7 @@ import { timingSafeEqual, createHash } from 'node:crypto';
 import { tick, pullDesktop } from './notifier.js';
 import { reportLive, syncLive, type SendLive } from './live.js';
 import { isPublicBody } from './access.js';
-import { FirestoreOAuthProvider, SCOPE } from './oauth.js';
+import { FIREBASE_WEB, FirestoreOAuthProvider, SCOPE } from './oauth.js';
 import { instrument, logModern, logRefused, type CallContext } from './calllog.js';
 import { isModern, modernHandler, newModernServer, requestAuth, webRequest } from './modern.js';
 import * as problems from './problems.js';
@@ -37,6 +37,8 @@ import { realReviewDeps, type ReviewDeps } from './review/deliver.js';
 import { unsubscribeKey, unsubscribePage, verifyUnsubscribeToken } from './review/unsubscribe.js';
 import { paddleWebhookConfig, postReceipt, proPurchase, verifyPaddleSignature, type PaddleWebhookConfig } from './paddle.js';
 import { checkoutConfig, checkoutCsp, checkoutInfoPage, checkoutPage, newNonce, PLAIN_CSP, proOffer, verifyCheckoutToken, type CheckoutConfig, type ProOffer } from './checkout.js';
+import { FirestoreGifts, GiftError, giftConfig, giftEvent, giftOffPage, giftPage, giftService, redeemPage, revenueCatPromo, type GiftDeps } from './gift.js';
+import { sesSender } from './review/deliver.js';
 
 /** Who is calling, for the record: the agent's name on sessions, and the OAuth client id. */
 export interface Caller { agent?: () => Promise<string | undefined>; clientId?: string; accountBackend?: AccountBackend; storeFor?: (uid: string) => Store; sendLive?: SendLive; proOffer?: ProOffer }
@@ -112,9 +114,11 @@ export interface AppOptions {
   paddleWebhook?: PaddleWebhookConfig | null;
   /** RevenueCat calls from the Paddle webhook; tests pass a fake. */
   fetchFn?: typeof fetch;
+  /** Gifts (src/gift.ts): tests pass their own; production builds them from the env. null: no gifts. */
+  gifts?: (() => GiftDeps) | null;
 }
 
-export function createApp({ tokens, baseUrl, provider, extraOrigins = [], socialDeps, verifyIdToken = realVerify, accountBackend, pro, notifications = () => new Notifications(), webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, storeFor = (uid: string) => new Store(uid), reviews, unsubscribeKey: unsubKey = unsubscribeKey(), sendLive, checkout = checkoutConfig(), emailOf, paddleWebhook = paddleWebhookConfig(), fetchFn = (...a) => fetch(...a) }: AppOptions) {
+export function createApp({ tokens, baseUrl, provider, extraOrigins = [], socialDeps, verifyIdToken = realVerify, accountBackend, pro, notifications = () => new Notifications(), webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, storeFor = (uid: string) => new Store(uid), reviews, unsubscribeKey: unsubKey = unsubscribeKey(), sendLive, checkout = checkoutConfig(), emailOf, paddleWebhook = paddleWebhookConfig(), fetchFn = (...a) => fetch(...a), gifts }: AppOptions) {
   const accounts = () => accountBackend ?? firestoreAccountBackend();
   const proCheck = () => pro ?? realPro();
   const emailFor = emailOf ?? (async (uid: string) => (await accounts().authUser(uid))?.email ?? null);
@@ -124,6 +128,19 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
   const oauth = provider ?? new FirestoreOAuthProvider(resourceUrl);
   const resourceMetadata = getOAuthProtectedResourceMetadataUrl(resourceUrl);
   const modern = modernHandler();
+  // Gifts (src/gift.ts): on when PADDLE_PRICE_GIFT is set next to the web checkout.
+  let realGifts: GiftDeps | null = null;
+  const giftCfg = gifts === undefined ? giftConfig(checkout) : null;
+  const giftDeps: (() => GiftDeps) | null = gifts !== undefined ? gifts : giftCfg ? () => (realGifts ??= {
+    cfg: giftCfg, store: new FirestoreGifts(), sender: sesSender(), baseUrl,
+    promo: revenueCatPromo(fetchFn, process.env.REVENUECAT_SECRET_KEY, proCheck().entitlement()),
+    isPro: uid => proCheck().isPro(uid),
+    afterProChange: async uid => {
+      proCheck().forget(uid);
+      await proCheck().sync(uid);
+      await new AimService(storeFor(uid), 'gift', 'mobile').armWeeklyReview().catch(e => console.error('[gift] weekly review arm failed', (e as Error).message));
+    },
+  }) : null;
   const app = express();
   app.set('trust proxy', 1); // Cloud Run: one Google front end in front of us
   app.disable('x-powered-by');
@@ -149,6 +166,18 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
     if (!verifyPaddleSignature(paddleWebhook.secret, req.header('paddle-signature'), raw, new Date())) { res.status(401).json({ error: 'bad signature' }); return; }
     let event: unknown;
     try { event = JSON.parse(raw.toString('utf8')); } catch { res.status(400).json({ error: 'not JSON' }); return; }
+    // A gift (bought or refunded) first: it never reaches RevenueCat as a purchase.
+    if (giftDeps) {
+      const deps = giftDeps();
+      let g = giftEvent(event, deps.cfg);
+      // A refund names only the transaction: it is a gift's when that transaction made one.
+      if (g?.kind === 'refunded' && !(await deps.store.get(g.txn).catch(() => null))) g = null;
+      if (g) {
+        try { const r = await giftService(deps).handle(g); console.log(`[gift] ${g.txn} ${r}`); res.json({ ok: true }); }
+        catch (e) { console.error(`[gift] ${g.txn} failed`, (e as Error).message); res.status(500).json({ error: 'try again' }); }
+        return;
+      }
+    }
     const p = proPurchase(event, checkout);
     if (!p) { res.json({ ok: true, ignored: true }); return; }
     try {
@@ -202,6 +231,13 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
     try {
       const result = await tick(notifications(), new Date(), undefined, { reviews: reviewDeps });
       if (result.processed) console.error('[tick]', JSON.stringify(result));
+      // Gift emails (src/gift.ts). Their own try: a mail problem never fails the tick.
+      if (giftDeps) {
+        try {
+          const g = await giftService(giftDeps()).sendDue();
+          if (g.sent || g.failed) console.log(JSON.stringify({ severity: 'INFO', evt: 'gift_emails', ...g }));
+        } catch (e) { console.error('[gift] emails failed', (e as Error).message); }
+      }
       // Send what waits for problems.dev. Its own try: reporting never fails the tick.
       try {
         const sent = await problems.drain();
@@ -249,6 +285,25 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
       const nonce = newNonce();
       page(200, checkoutPage(checkout, uid, email, nonce), checkoutCsp(checkout.env, nonce));
     } catch (e) { console.error('[pro/checkout] failed', (e as Error).message); page(500, checkoutInfoPage('invalid')); }
+  });
+
+  // ---- Gifts: the gift page and the redeem page (src/gift.ts) ----
+  const giftHtml = (res: express.Response, status: number, html: string, csp: string) => {
+    res.status(status).set({
+      'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex',
+      'X-Frame-Options': 'DENY', 'Referrer-Policy': 'strict-origin', 'Content-Security-Policy': csp,
+    }).send(html);
+  };
+  app.get('/gift', (_req, res) => {
+    if (!giftDeps) { giftHtml(res, 404, giftOffPage(), PLAIN_CSP); return; }
+    const deps = giftDeps(), nonce = newNonce();
+    giftHtml(res, 200, giftPage(deps.cfg, nonce), checkoutCsp(deps.cfg.checkout.env, nonce));
+  });
+  // The redeem page signs in with Firebase like the OAuth consent page (module scripts from gstatic, popups).
+  app.get('/gift/redeem', (req, res) => {
+    if (!giftDeps) { giftHtml(res, 404, giftOffPage(), PLAIN_CSP); return; }
+    const code = typeof req.query.code === 'string' ? req.query.code.slice(0, 60) : null;
+    giftHtml(res, 200, redeemPage(code, FIREBASE_WEB, { ios: 'https://apps.apple.com/app/id6758015965', android: 'https://play.google.com/store/apps/details?id=com.aimyear.app' }), "frame-ancestors 'none'");
   });
 
   // ---- MCP ----
@@ -453,6 +508,17 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
     if (who.via !== 'firebase') { res.status(403).json({ error: 'Delete the account from the AimYear app.', speak: 'Deleting the account is done in the AimYear app, signed in as you.' }); return; }
     if ((req.body ?? {}).confirm !== true) throw new AimError('Pass {"confirm": true} to delete the account and all its data.');
     res.set('Cache-Control', 'no-store').json(await new AccountService(accounts(), who.uid).deleteEverything());
+  }));
+
+  // ---- Gifts: redeem a code for the signed-in account (the redeem page; agents could call it too) ----
+  app.post('/gift/redeem', signed(async (req, res, who) => {
+    if (!giftDeps) { res.status(404).json({ error: 'not set up', code: 'not_set_up', speak: 'Gifts are not sold yet.' }); return; }
+    try {
+      res.set('Cache-Control', 'no-store').json({ ok: true, ...(await giftService(giftDeps()).redeem(who.uid, (req.body as { code?: unknown } | undefined)?.code)) });
+    } catch (e) {
+      if (!(e instanceof GiftError)) throw e;
+      res.status(e.code === 'busy' ? 409 : 400).json({ error: e.message, code: e.code, speak: e.message });
+    }
   }));
 
   // ---- RevenueCat: subscription events keep users/{uid}/aim/pro current ----

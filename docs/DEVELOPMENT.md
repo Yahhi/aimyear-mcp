@@ -150,6 +150,56 @@ Sandbox setup (sandbox-vendors.paddle.com, and the RevenueCat project the server
   Tested 2026-11-21 in sandbox: a monthly purchase was not picked up by RevenueCat alone, got
   "AimYear Pro" once posted, and lost it the moment the subscription was cancelled in Paddle.
 
+## Gifts: 3 months of Pro for someone else (Paddle, RevenueCat promotional)
+
+Decided 2026-11-30 (docs/gifts.md in the AimYear project). `src/gift.ts`.
+
+1. `GET /gift`: the order form (who it is for, their email or empty for "code to me", the day,
+   a message, the buyer's name and email) and Paddle's overlay checkout for the one-time gift
+   price `PADDLE_PRICE_GIFT`. The order travels in the transaction's custom data as flat
+   `gift_*` keys next to `aimyear_gift: "1"`. Nothing is written before payment.
+2. `transaction.completed` with the gift price at `POST /paddle/webhook` creates
+   `gifts/{txn}` (create-if-absent: a replay changes nothing) with a code `AIM-XXXX-XXXX-XXXX`
+   (30 letters and digits without 0/O/1/I/L/U, 12 random characters). The order is checked
+   again and repaired rather than refused: someone who paid always gets a code. The gift price
+   never reaches RevenueCat as a purchase; do not import it into RevenueCat.
+3. `/tick` sends the emails through SES (`AIMYEAR_GIFT_FROM`, default
+   `AimYear <gifts@aimyear.com>`, Reply-To support@aimyear.com): the buyer's at once (the code,
+   and when the recipient gets it), the recipient's at 09:00 on the chosen day in the buyer's
+   timezone. `buyerDueAt` and `deliverAt` are set to null once sent; a failed email stays due.
+   A code redeemed or refunded before the day sends no recipient email.
+4. `GET /gift/redeem?code=…` signs in with Firebase in the browser (the consent page's sign-in)
+   and posts to `POST /gift/redeem` (Bearer). The server refuses an account that already has
+   Pro (the code stays unused), claims the code in a transaction (a 2-minute lease, so a crash
+   mid-grant frees it), grants RevenueCat's promotional entitlement
+   (`GET /v1/subscribers/{uid}` first, which creates a customer RevenueCat has not seen, then
+   `POST /v1/subscribers/{uid}/entitlements/{entitlement}/promotional`, `three_month`, with
+   `REVENUECAT_SECRET_KEY`), then writes `users/{uid}/aim/pro` (`pro().sync`) so the app sees Pro
+   and arms the weekly review. A failed grant frees the code. Errors carry `code`:
+   `invalid_code`, `already_redeemed`, `refunded`, `busy` (409), `already_pro`.
+5. `adjustment.created` / `adjustment.updated` with an approved full refund or a chargeback of
+   a gift's transaction voids an unused code, or revokes the promotional Pro of a used one
+   (`revoke_promotionals`).
+
+Redeeming is on the web on purpose: App Review refuses apps that unlock features with their own
+codes (guideline 3.1.1). The app only reads the Pro that is already on the account (3.1.3(b)).
+
+Setup (live, 2026-11-30):
+- Paddle → Catalog: product "AimYear Pro gift, 3 months" `pro_01m8prv1m9d3qs1t6s87grzf3c`
+  (tax category saas, like AimYear Pro), one price $19.99, **one-time**, quantity 1:
+  `pri_01m8prv1vktk79jq8hspgbsadw` in `PADDLE_PRICE_GIFT`. Do not import it into RevenueCat.
+- Paddle → Notifications: our destination (`/paddle/webhook`) already has `transaction.completed`,
+  `adjustment.created` and `adjustment.updated`.
+- RevenueCat: the promotional grant was tested 2026-11-30 with the server's secret key on a
+  throwaway customer (404 code 7259 without the GET first; 201 and `rc_promo_AimYear Pro_three_month`
+  with it; revoke 200), then the customer was deleted.
+- SES: `gifts@aimyear.com` sends from the verified aimyear.com domain; nothing new.
+- A sandbox run needs a local server with sandbox values (`PADDLE_ENV=sandbox`), never the
+  production service.
+- Test with card 4242 4242 4242 4242: buy at `/gift`, see the buyer email on the next tick,
+  redeem at `/gift/redeem` with a second account, check the app shows Pro, refund in Paddle and
+  check Pro is gone.
+
 ## How it is built
 
 | File | What it does |
@@ -163,6 +213,7 @@ Sandbox setup (sandbox-vendors.paddle.com, and the RevenueCat project the server
 | `src/service.ts`, `src/domain/` | The rules: goal rubric, classification, attention, plans, sessions. |
 | `src/social/` | Posting progress: the draft (`draft.ts`), the WIP and Bluesky clients (`clients.ts`), credential sealing (`crypto.ts`), connect / check / post / evening offer (`service.ts`). |
 | `src/paddle.ts` | Paddle's `transaction.completed` to us: the signature check, picking out an AimYear Pro purchase, posting it to RevenueCat. |
+| `src/gift.ts` | Gifts: the order check, codes, the gift record (Firestore `gifts`), Paddle's gift events, the emails sent on `/tick`, redeeming through RevenueCat's promotional entitlement, the gift and redeem pages. |
 | `src/checkout.ts` | Pro on the web: the env switch, the signed checkout link, the checkout page (Paddle.js) and its Content-Security-Policy. |
 | `src/pro.ts` | The one Pro check point: `AIMYEAR_PRO_UIDS` (by hand) → RevenueCat REST (cached a minute) → the webhook-fed `users/{uid}/aim/pro`. The webhook handler too. |
 | `src/account.ts` | Connected agents (list, disconnect), export and delete of the whole account. |
@@ -206,7 +257,7 @@ value set on the RevenueCat webhook; a secret; unset refuses every webhook call)
 `production`, no default), `PADDLE_CLIENT_TOKEN` (Paddle's client-side token, `test_…` in sandbox,
 `live_…` in production; public by design), `PADDLE_PRICE_YEARLY` and `PADDLE_PRICE_MONTHLY`
 (`pri_…`), `CHECKOUT_LINK_SECRET` (32+ characters, the HMAC key for the links; a secret), and
-optionally `PADDLE_APP_USER_ID_FIELD` (default `app_user_id`). Paddle's notifications to us
+optionally `PADDLE_APP_USER_ID_FIELD` (default `app_user_id`). Gifts (with the web checkout set up, or `/gift` says "not sold yet"): `PADDLE_PRICE_GIFT` (`pri_…` of the one-time gift price) and optionally `AIMYEAR_GIFT_FROM`. Paddle's notifications to us
 (both, or `POST /paddle/webhook` answers 404 and no web purchase reaches RevenueCat):
 `PADDLE_WEBHOOK_SECRET` (the notification destination's secret key; a secret) and
 `REVENUECAT_PADDLE_PUBLIC_KEY` (the RevenueCat Paddle app's public API key, `pdl_…`). The weekly
