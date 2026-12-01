@@ -2,6 +2,11 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+Gift postcard (no MCP change, the version stays 0.16.0): `GET /gift/card?code=…`, linked
+from the buyer's email, shows the gift on one of 10 pictures (`/gift/cards/*.jpg`) with the
+name, the message, the code and a QR code of the redeem link, to share in a chat, download or
+print. For buyers who have no email for the person. Unknown code 404, refunded 410.
+
 Gifts (no MCP change, the version stays 0.16.0): 3 months of AimYear Pro for someone else,
 $19.99 paid once on the web. `GET /gift` sells it through Paddle; the buyer gets the code by
 email, the recipient gets it on the chosen day; `GET /gift/redeem` and `POST /gift/redeem`

@@ -331,16 +331,23 @@ export interface GiftDeps {
 }
 
 export const redeemUrl = (base: URL, code: string) => { const u = new URL('/gift/redeem', base); u.searchParams.set('code', code); return u.href; };
+/** The postcard page (src/giftcard.ts). */
+export const cardUrl = (base: URL, code: string, design?: string) => {
+  const u = new URL('/gift/card', base); u.searchParams.set('code', code);
+  if (design) u.searchParams.set('d', design);
+  return u.href;
+};
 
-const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+export const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const niceDate = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 /** The email to the person who paid: the code, and what happens next. */
 export function buyerEmail(g: Gift, base: URL, from: string): EmailMessage {
-  const o = g.order, link = redeemUrl(base, g.code);
+  const o = g.order, link = redeemUrl(base, g.code), card = cardUrl(base, g.code);
   const next = o.to_email
-    ? `We'll email it to ${o.to_name} (${o.to_email}) on ${niceDate(o.deliver_on)}, in the morning, with your message. The code is here too, in case you'd rather hand it over yourself.`
-    : `You chose to give it yourself: write the code on a card or forward this email to ${o.to_name}.`;
+    ? `We'll email it to ${o.to_name} (${o.to_email}) on ${niceDate(o.deliver_on)}, in the morning, with your message. The code and a postcard are here too, in case you'd rather hand it over yourself.`
+    : `You chose to give it yourself. Send ${o.to_name} the postcard in any chat, print it, or write the code on a card of your own.`;
+  const cardLine = `Make it a postcard: ${card}\nPick one of 10 pictures. The card has your message, the code and a QR code that opens the redeem page.`;
   const text = `Thank you, ${o.from_name}.
 
 Your gift for ${o.to_name}: 3 months of AimYear Pro.
@@ -349,6 +356,8 @@ Gift code: ${g.code}
 Redeem at: ${link}
 
 ${next}
+
+${cardLine}
 
 The 3 months start on the day ${o.to_name} redeems the code. Nothing renews after them, and the code doesn't expire.
 
@@ -361,6 +370,8 @@ AimYear · https://aimyear.com`;
 <p style="font:600 22px/1.4 ui-monospace,Menlo,monospace;letter-spacing:1px;background:#f3efe9;border-radius:10px;padding:14px;text-align:center">${esc(g.code)}</p>
 <p>Redeem at <a href="${esc(link)}">${esc(link)}</a></p>
 <p>${esc(next)}</p>
+<p style="text-align:center"><a href="${esc(card)}" style="display:inline-block;background:#2f6b4f;color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:10px">Make it a postcard</a></p>
+<p style="color:#6b665f;font-size:14px;text-align:center">Pick one of 10 pictures. The card has your message, the code and a QR code that opens the redeem page.</p>
 <p style="color:#6b665f;font-size:14px">The 3 months start on the day ${esc(o.to_name)} redeems the code. Nothing renews after them, and the code doesn't expire. Paddle sends the receipt for the payment separately. Questions or a refund (30 days, any reason): <a href="mailto:${SUPPORT}">${SUPPORT}</a></p>
 <p style="color:#6b665f;font-size:14px">AimYear · <a href="https://aimyear.com">aimyear.com</a></p></div>`;
   return { to: o.from_email, from, subject: `Your AimYear gift for ${o.to_name}`, text, html, headers: { 'Reply-To': SUPPORT } };
@@ -482,9 +493,9 @@ button.go{border:0;background:var(--accent);color:var(--accent-fg);font-weight:6
 .code{font:600 20px/1.4 ui-monospace,Menlo,monospace;letter-spacing:1px;background:var(--soft);border-radius:10px;padding:12px;text-align:center;color:var(--fg)}
 .price{font-size:15px;color:var(--fg)}.small{font-size:13px}.err{color:#c0392b}.hide{display:none}hr{border:0;border-top:1px solid var(--line);margin:16px 0}`;
 
-function shell(title: string, body: string): string {
+export function shell(title: string, body: string, style = ''): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><meta name="color-scheme" content="light dark"><title>${esc(title)}</title><style>${STYLE}</style></head>
+<meta name="robots" content="noindex"><meta name="color-scheme" content="light dark"><title>${esc(title)}</title><style>${STYLE}${style}</style></head>
 <body><main>${body}</main></body></html>`;
 }
 
@@ -503,7 +514,7 @@ export function giftPage(cfg: GiftConfig, nonce: string): string {
 ${test}
 <form id="order" novalidate>
 <label for="to_name">Who is it for?</label><input id="to_name" maxlength="${LIMITS.name}" autocomplete="off" required>
-<label for="to_email">Their email <span>(empty: we send the code to you, to hand over yourself)</span></label><input id="to_email" type="email" maxlength="${LIMITS.email}" autocomplete="off">
+<label for="to_email">Their email <span>(empty: you get the code and a postcard to send yourself)</span></label><input id="to_email" type="email" maxlength="${LIMITS.email}" autocomplete="off">
 <label for="deliver_on">When should it arrive?</label><input id="deliver_on" type="date" required>
 <label for="message">Your message <span>(optional)</span></label><textarea id="message" maxlength="${LIMITS.message}"></textarea>
 <hr>
@@ -535,7 +546,7 @@ ${LEGAL}
     eventCallback: function (e) {
       if (e && e.name === 'checkout.completed') {
         $('order').classList.add('hide'); $('done').classList.remove('hide');
-        $('when').textContent = order && order.to_email ? 'We email ' + order.to_name + ' on the day you picked.' : 'Write it on a card, or forward the email.';
+        $('when').textContent = order && order.to_email ? 'We email ' + order.to_name + ' on the day you picked.' : 'The email has a postcard you can send in any chat, or print.';
       }
       if (e && e.name === 'checkout.error') say('The checkout could not open. Reload the page and try again.');
     },

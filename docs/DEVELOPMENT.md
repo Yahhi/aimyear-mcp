@@ -213,6 +213,7 @@ Setup (live, 2026-11-30):
 | `src/service.ts`, `src/domain/` | The rules: goal rubric, classification, attention, plans, sessions. |
 | `src/social/` | Posting progress: the draft (`draft.ts`), the WIP and Bluesky clients (`clients.ts`), credential sealing (`crypto.ts`), connect / check / post / evening offer (`service.ts`). |
 | `src/paddle.ts` | Paddle's `transaction.completed` to us: the signature check, picking out an AimYear Pro purchase, posting it to RevenueCat. |
+| `src/giftcard.ts` | The gift postcard page: 10 pictures (`assets/gift-cards/`, served at `/gift/cards/`), each with the box its text goes in; the browser draws the card on a canvas (name, message, sender, the code and a QR code from `qrcode-generator`). Preview locally: `npx tsx scripts/card-preview.ts`. |
 | `src/gift.ts` | Gifts: the order check, codes, the gift record (Firestore `gifts`), Paddle's gift events, the emails sent on `/tick`, redeeming through RevenueCat's promotional entitlement, the gift and redeem pages. |
 | `src/checkout.ts` | Pro on the web: the env switch, the signed checkout link, the checkout page (Paddle.js) and its Content-Security-Policy. |
 | `src/pro.ts` | The one Pro check point: `AIMYEAR_PRO_UIDS` (by hand) → RevenueCat REST (cached a minute) → the webhook-fed `users/{uid}/aim/pro`. The webhook handler too. |

@@ -37,8 +37,9 @@ import { realReviewDeps, type ReviewDeps } from './review/deliver.js';
 import { unsubscribeKey, unsubscribePage, verifyUnsubscribeToken } from './review/unsubscribe.js';
 import { paddleWebhookConfig, postReceipt, proPurchase, verifyPaddleSignature, type PaddleWebhookConfig } from './paddle.js';
 import { checkoutConfig, checkoutCsp, checkoutInfoPage, checkoutPage, newNonce, PLAIN_CSP, proOffer, verifyCheckoutToken, type CheckoutConfig, type ProOffer } from './checkout.js';
-import { FirestoreGifts, GiftError, giftConfig, giftEvent, giftOffPage, giftPage, giftService, redeemPage, revenueCatPromo, type GiftDeps } from './gift.js';
+import { FirestoreGifts, GiftError, giftConfig, giftEvent, giftOffPage, giftPage, giftService, normalizeCode, redeemPage, revenueCatPromo, type GiftDeps } from './gift.js';
 import { sesSender } from './review/deliver.js';
+import { CARD_DIR, cardGonePage, cardMissingPage, cardPage } from './giftcard.js';
 
 /** Who is calling, for the record: the agent's name on sessions, and the OAuth client id. */
 export interface Caller { agent?: () => Promise<string | undefined>; clientId?: string; accountBackend?: AccountBackend; storeFor?: (uid: string) => Store; sendLive?: SendLive; proOffer?: ProOffer }
@@ -304,6 +305,20 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
     if (!giftDeps) { giftHtml(res, 404, giftOffPage(), PLAIN_CSP); return; }
     const code = typeof req.query.code === 'string' ? req.query.code.slice(0, 60) : null;
     giftHtml(res, 200, redeemPage(code, FIREBASE_WEB, { ios: 'https://apps.apple.com/app/id6758015965', android: 'https://play.google.com/store/apps/details?id=com.aimyear.app' }), "frame-ancestors 'none'");
+  });
+  // The postcard (src/giftcard.ts): the code in the link is the key, as on the redeem page.
+  app.use('/gift/cards', express.static(CARD_DIR, { index: false, fallthrough: false, maxAge: '30d', immutable: true }));
+  app.get('/gift/card', async (req, res) => {
+    if (!giftDeps) { giftHtml(res, 404, giftOffPage(), PLAIN_CSP); return; }
+    const code = normalizeCode(typeof req.query.code === 'string' ? req.query.code.slice(0, 60) : '');
+    const deps = giftDeps();
+    let gift;
+    try { gift = code ? await deps.store.byCode(code) : null; } catch (e) { console.error('[gift] card lookup failed', (e as Error).message); res.status(500).send('Try again in a minute.'); return; }
+    if (!gift) { giftHtml(res, 404, cardMissingPage(), PLAIN_CSP); return; }
+    if (gift.status === 'void') { giftHtml(res, 410, cardGonePage(), PLAIN_CSP); return; }
+    const nonce = newNonce(), design = typeof req.query.d === 'string' ? req.query.d : null;
+    giftHtml(res, 200, cardPage(gift, deps.baseUrl, nonce, design),
+      `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`);
   });
 
   // ---- MCP ----

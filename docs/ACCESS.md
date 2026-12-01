@@ -124,6 +124,8 @@ aim, plan, timer or history needs a sign-in. Anything not listed needs a sign-in
 | `POST /paddle/webhook` | public | Paddle notifications (transaction.completed): Paddle's HMAC signature with PADDLE_WEBHOOK_SECRET is the proof; a paid AimYear Pro transaction is posted to RevenueCat, a paid gift becomes a gift record with a code, an approved full refund of a gift voids its code or revokes its promotional Pro; anything else is ignored |
 | `GET /gift` | public | the gift page: the order form and Paddle's checkout for the one-time gift price; reads nothing, writes nothing (the order travels in Paddle's custom data) |
 | `GET /gift/redeem` | public | the redeem page: shows the code from the link and signs in with Firebase in the browser; reads nothing, writes nothing |
+| `GET /gift/card` | public | the gift postcard: the code in the link is the key (as on the redeem page); reads that one gift (names, message, code) and shows it on a picture the browser draws; writes nothing. Unknown code 404, refunded 410 |
+| `GET /gift/cards/*` | public | the postcard pictures (static JPEGs from assets/gift-cards); no data |
 | `POST /gift/redeem` | auth | redeems a gift code for the signed-in person: three months of promotional Pro in RevenueCat for that uid only, once per code (Bearer token) |
 | `POST /revenuecat/webhook` | admin | RevenueCat subscription events; the Authorization header must equal REVENUECAT_WEBHOOK_AUTH |
 | `GET /.well-known/oauth-authorization-server` | public | OAuth discovery (RFC 8414) |

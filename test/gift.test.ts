@@ -11,8 +11,9 @@ import { createApp } from '../src/http.js';
 import { checkoutConfig } from '../src/checkout.js';
 import {
   GiftError, MemoryGifts, revenueCatPromo, giftConfig, giftEvent, giftService, newCode, newGift, normalizeCode, orderCustomData, parseOrder,
-  type GiftDeps, type GiftOrder, type Promo,
+  buyerEmail, cardUrl, redeemUrl, type GiftDeps, type GiftOrder, type Promo,
 } from '../src/gift.js';
+import { CARD_DESIGNS, CARD_DIR, qrRows } from '../src/giftcard.js';
 import type { EmailMessage } from '../src/review/deliver.js';
 import { FirestoreOAuthProvider } from '../src/oauth.js';
 import { FakeStore } from './fake-store.js';
@@ -324,4 +325,56 @@ test('revenueCatPromo: creates the customer first, then grants three months; rev
   await p.revoke('uid_ana');
   assert.equal(calls[2], 'POST https://api.revenuecat.com/v1/subscribers/uid_ana/entitlements/AimYear%20Pro/revoke_promotionals {}');
   await assert.rejects(revenueCatPromo(f, undefined, 'AimYear Pro').grant('uid_ana'), /no RevenueCat key/);
+});
+
+test('the postcard: ten pictures on disk, each with a text box inside it; a QR code of the redeem link', async () => {
+  const { existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  assert.equal(CARD_DESIGNS.length, 10);
+  assert.equal(new Set(CARD_DESIGNS.map(d => d.id)).size, 10);
+  for (const d of CARD_DESIGNS) {
+    assert.ok(existsSync(join(CARD_DIR, `${d.id}.jpg`)) && existsSync(join(CARD_DIR, `${d.id}-thumb.jpg`)), `${d.id}: picture missing`);
+    const [l, t, r, b] = d.box;
+    assert.ok(0 <= l && l < r && r <= 1 && 0 <= t && t < b && b <= 1, `${d.id}: box`);
+  }
+  const rows = qrRows(redeemUrl(BASE, 'AIM-AAAA-BBBB-CCCC'));
+  assert.ok(rows.length >= 21 && rows.length % 2 === 1);
+  assert.ok(rows.every(r => r.length === rows.length && /^[01]+$/.test(r)));
+  assert.deepEqual(qrRows(redeemUrl(BASE, 'AIM-AAAA-BBBB-CCCC')), rows, 'same link, same code');
+});
+
+test('buyer email: links the postcard, and the no-email case no longer says to forward the email', () => {
+  const both = buyerEmail(newGift('txn_c1', ORDER, NOW, 'AIM-AAAA-BBBB-CCCC'), BASE, 'x@y');
+  assert.ok(both.text.includes(cardUrl(BASE, 'AIM-AAAA-BBBB-CCCC')) && both.html.includes('Make it a postcard'));
+  const self = buyerEmail(newGift('txn_c2', { ...ORDER, to_email: null }, NOW, 'AIM-AAAA-BBBB-CCCC'), BASE, 'x@y');
+  assert.match(self.text, /Send Ana the postcard in any chat/);
+  assert.doesNotMatch(self.text, /forward this email/);
+});
+
+test('GET /gift/card: the card for a known code (typed any way); 404 unknown, 410 refunded; the pictures', async () => {
+  const t = await startApp();
+  try {
+    const g = newGift('txn_card01', { ...ORDER, to_name: '</script><b>Ana', message: 'Hi <img src=x onerror=alert(1)>' }, new Date(), 'AIM-AAAA-BBBB-CCCC');
+    await t.store.create(g);
+    const r = await fetch(`${t.url}/gift/card?code=aim-aaaa-bbbb-cccc&d=winter`);
+    assert.equal(r.status, 200);
+    const html = await r.text();
+    assert.ok(html.includes('"code":"AIM-AAAA-BBBB-CCCC"') && html.includes('"start":"winter"'));
+    assert.ok(!html.includes('</script><b>Ana') && !html.includes('<img src=x'), 'the buyer\'s words never become HTML');
+    const csp = r.headers.get('content-security-policy') ?? '';
+    assert.match(csp, /script-src 'nonce-[^']+'/);
+    assert.match(csp, /img-src 'self' blob:/);
+    assert.ok(!csp.includes('unsafe-eval'));
+    assert.equal((await fetch(`${t.url}/gift/card?code=AIM-ZZZZ-ZZZZ-ZZZZ`)).status, 404);
+    assert.equal((await fetch(`${t.url}/gift/card`)).status, 404);
+    await t.store.update(g.id, { status: 'void' });
+    assert.equal((await fetch(`${t.url}/gift/card?code=AIM-AAAA-BBBB-CCCC`)).status, 410);
+    const img = await fetch(`${t.url}/gift/cards/sunrise.jpg`);
+    assert.equal(img.status, 200);
+    assert.equal(img.headers.get('content-type'), 'image/jpeg');
+    assert.match(img.headers.get('cache-control') ?? '', /max-age=2592000/);
+    assert.ok((await img.arrayBuffer()).byteLength > 100_000);
+    assert.equal((await fetch(`${t.url}/gift/cards/nope.jpg`)).status, 404);
+    assert.ok([403, 404].includes((await fetch(`${t.url}/gift/cards/..%2f..%2fpackage.json`)).status), 'no way out of the pictures folder');
+  } finally { await t.close(); }
 });
