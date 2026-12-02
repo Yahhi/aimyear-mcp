@@ -54,6 +54,7 @@ function annotationsFor(name: string) {
   };
 }
 
+const PRO_SENTENCE = " A Pro feature refused with code pro_required may carry pro_link: a checkout link for the user's own account on the web; offer it once, and get_pro_link makes one when the user asks how to get Pro.";
 export const INSTRUCTIONS = `AimYear keeps one person's big aim for the year, the path of stages toward it, today's plan, a timer and an honest record of what moved toward the aim. Every tool acts as the signed-in person.
 
 Names: get_ reads one thing, list_ reads several, find_ looks for problems, set_ replaces a whole list, add_ / edit_ / delete_ change one entry. A session is one piece of work; the timer runs while sessions run. A move (add_move) is one action toward the aim with no duration, for work that had no timer. The weekly target (days a week toward the aim, set_settings weekly_target) is what AimYear leads with, not a daily streak. When a result has quiet_numbers: true, the user chose not to hear minutes or percentages: speak in words, moves and days only.
@@ -64,7 +65,18 @@ ${problems.INSTRUCTIONS}
 
 The method behind these tools (setting a countable aim, stages by readiness, hard first, an honest record, a weekly target) is the prompt "aim", also the resource aimyear://skill/aim. If the client has no /aim skill installed, read it before setting an aim or planning.`;
 
-function wrap(name: string, fn: Handler, signedIn: boolean, offer?: ProOffer) {
+/**
+ * ChatGPT's plugin directory rules (5.1) forbid checkout links and upgrade offers inside the
+ * plugin: it may only say that a feature is not on the user's plan. For a ChatGPT client
+ * (isNoCommerce in http.ts) get_pro_link is not registered, a pro_required answer carries no
+ * link and no "Get Pro" sentence, and these instructions say so. Everything else is the same.
+ */
+export const INSTRUCTIONS_NO_COMMERCE = INSTRUCTIONS.replace(PRO_SENTENCE,
+  ' A Pro feature refused with code pro_required: say once that it is part of AimYear Pro, with no link and no offer to buy.');
+/** "Get Pro on aimyear.com or in the app." and the like, cut from refusals for a no-commerce client. */
+export const withoutPurchaseHint = (msg: string) => msg.replace(/\s*Get Pro\b.*?\.(?=\s|$)/g, '');
+
+function wrap(name: string, fn: Handler, signedIn: boolean, offer?: ProOffer, noCommerce = false) {
   return async (args: any) => {
     // Second check behind the HTTP gate: no tool runs without a person to act as.
     if (!signedIn && levelOfTool(name) !== 'public') {
@@ -76,10 +88,11 @@ function wrap(name: string, fn: Handler, signedIn: boolean, offer?: ProOffer) {
       return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
     } catch (e) {
       if (e instanceof problems.FeedbackRefused) return { content: [{ type: 'text' as const, text: JSON.stringify({ error: e.message, speak: e.message }) }], isError: true };
-      const msg = e instanceof AimError ? e.message : `${(e as Error).message ?? e}`;
+      const raw = e instanceof AimError ? e.message : `${(e as Error).message ?? e}`;
+      const msg = noCommerce && e instanceof ProRequiredError ? withoutPurchaseHint(raw) : raw;
       const code = e instanceof ProRequiredError ? { code: e.code } : {};
       // Someone who uses AimYear only through an agent can buy Pro on the web (src/checkout.ts).
-      const link = e instanceof ProRequiredError ? offer?.link() ?? null : null;
+      const link = e instanceof ProRequiredError && !noCommerce ? offer?.link() ?? null : null;
       const speak = link ? `${msg} Pro on the web, for your account: ${link.url} (the link works for an hour).` : msg;
       const content = [{ type: 'text' as const, text: JSON.stringify({ error: msg, ...code, ...(link ? { pro_link: link.url } : {}), speak }) }];
       // The SDK's nudge: an unexpected error (not one of AimYear's own refusals) points the
@@ -99,7 +112,7 @@ export const WAITING_TOOLS = ['get_now', 'get_goal', 'get_planning_context', 'ne
  * svc is null for an anonymous caller: the tools are listed, and every call is refused.
  * onTimer runs after each timer tool that succeeded (the Live Activity sync); it never fails the call.
  */
-export function registerTools(server: McpServer, maybeSvc: AimService | null, maybeSocial: SocialService | null = null, maybeAccount: AccountService | null = null, onTimer?: () => Promise<unknown>, offer?: ProOffer, who = '') {
+export function registerTools(server: McpServer, maybeSvc: AimService | null, maybeSocial: SocialService | null = null, maybeAccount: AccountService | null = null, onTimer?: () => Promise<unknown>, offer?: ProOffer, who = '', noCommerce = false) {
   const svc = maybeSvc as AimService;
   const social = maybeSocial as SocialService;
   const account = maybeAccount as AccountService;
@@ -124,7 +137,7 @@ export function registerTools(server: McpServer, maybeSvc: AimService | null, ma
     return { ...r, post_waiting: w.post_waiting, speak: `${r.speak ?? ''} ${w.speak}`.trim() };
   };
   const t = (name: string, description: string, shape: Record<string, z.ZodTypeAny>, fn: Handler) =>
-    server.registerTool(name, { title: title(name), description, inputSchema: shape, annotations: annotationsFor(name) }, wrap(name, after(name, asksForWords(name, fn)), maybeSvc !== null, offer));
+    server.registerTool(name, { title: title(name), description, inputSchema: shape, annotations: annotationsFor(name) }, wrap(name, after(name, asksForWords(name, fn)), maybeSvc !== null, offer, noCommerce));
 
   /** Work on a project marked public may become an automatic WIP todo: the answer says what happened (docs/public-posting.md). */
   const withAuto = async <R extends { speak?: string }>(r: R, work: { sessions?: string[]; moves?: string[]; wipText?: string }) => {
@@ -292,15 +305,18 @@ export function registerTools(server: McpServer, maybeSvc: AimService | null, ma
   t('delete_agent', 'Disconnect one agent: its sign-in for this account is deleted and it can no longer read or change anything until it connects again. Only on the user\'s explicit request. client_id from list_agents.', { client_id: z.string().min(1).max(200) }, a => account.disconnectAgent(a.client_id));
 
   // ---- Pro on the web (src/checkout.ts) ----
-  t('get_pro_link', 'A link where the user buys AimYear Pro on the web, yearly or monthly, without the app: for someone who uses AimYear only through an agent. Use it when the user asks how to get or pay for Pro, or after a tool answered pro_required. The link opens a checkout for this account only and works for an hour; the purchase is the same Pro as in the app, on every device. When the user already has Pro, it says so and gives no link. Changes nothing.', {}, async () => {
-    if (offer && await offer.isPro()) return { pro: true, url: null, speak: 'You already have AimYear Pro: nothing to buy.' };
-    const link = offer?.link() ?? null;
-    if (!link) return { pro: false, url: null, speak: 'Pro is not sold on the web yet. Get AimYear Pro in the AimYear app (App Store or Google Play).' };
-    return {
-      pro: false, url: link.url, expires_at: link.expires_at, test_mode: link.test_mode,
-      speak: `Open this link to get AimYear Pro for your account, yearly or monthly: ${link.url}. It works for an hour; ask again for a new one.${link.test_mode ? ' Test mode: no real money is taken (card 4242 4242 4242 4242).' : ''} Once paid, Pro turns on here and in the app within a minute or two.`,
-    };
-  });
+  // Not for ChatGPT: its plugin directory forbids checkout links (INSTRUCTIONS_NO_COMMERCE).
+  if (!noCommerce) {
+    t('get_pro_link', 'A link where the user buys AimYear Pro on the web, yearly or monthly, without the app: for someone who uses AimYear only through an agent. Use it when the user asks how to get or pay for Pro, or after a tool answered pro_required. The link opens a checkout for this account only and works for an hour; the purchase is the same Pro as in the app, on every device. When the user already has Pro, it says so and gives no link. Changes nothing.', {}, async () => {
+      if (offer && await offer.isPro()) return { pro: true, url: null, speak: 'You already have AimYear Pro: nothing to buy.' };
+      const link = offer?.link() ?? null;
+      if (!link) return { pro: false, url: null, speak: 'Pro is not sold on the web yet. Get AimYear Pro in the AimYear app (App Store or Google Play).' };
+      return {
+        pro: false, url: link.url, expires_at: link.expires_at, test_mode: link.test_mode,
+        speak: `Open this link to get AimYear Pro for your account, yearly or monthly: ${link.url}. It works for an hour; ask again for a new one.${link.test_mode ? ' Test mode: no real money is taken (card 4242 4242 4242 4242).' : ''} Once paid, Pro turns on here and in the app within a minute or two.`,
+      };
+    });
+  }
 
   // ---- posting progress in public (Pro) ----
   t('add_social_account', 'Connect WIP (wip.co) or Bluesky so AimYear can post the day\'s progress there when the user says Post (Pro). WIP: api_key from wip.co settings. Bluesky: handle and an app password (Settings → Privacy and security → App passwords), never the account password. The login is checked, stored encrypted and never shown again. The app\'s connect screen usually calls this; if the user pastes a key into the chat, use it once and do not repeat it.', {
@@ -330,7 +346,7 @@ export function registerTools(server: McpServer, maybeSvc: AimService | null, ma
       description: z.string().min(10).max(4096).describe('What you tried, including the tool calls and any error, and what you expected.'),
       tool_name: z.string().max(100).describe('The AimYear tool this is about, if any.').optional(),
     },
-  }, wrap(problems.FEEDBACK_TOOL, a => problems.sendFeedback(a, who), maybeSvc !== null, offer));
+  }, wrap(problems.FEEDBACK_TOOL, a => problems.sendFeedback(a, who), maybeSvc !== null, offer, noCommerce));
 
   // ---- prompts ----
   server.registerPrompt('plan-tomorrow', { description: 'Plan tomorrow: one main step toward the goal, then the rest of life.' }, () => ({

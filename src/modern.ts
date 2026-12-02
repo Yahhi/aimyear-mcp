@@ -39,8 +39,8 @@ export const skills = () => (catalog ??= SkillsExtension.load(memorySkillFiles({
  * false because the lists never change while the server runs (a new list comes with a new
  * deploy), so no client needs to hold a subscriptions/listen stream open on Cloud Run.
  */
-export const newModernServer = () => new ModernMcpServer({ name: 'aimyear', version: VERSION }, {
-  instructions: INSTRUCTIONS,
+export const newModernServer = (instructions: string = INSTRUCTIONS) => new ModernMcpServer({ name: 'aimyear', version: VERSION }, {
+  instructions,
   capabilities: { tools: { listChanged: false }, prompts: { listChanged: false }, resources: { listChanged: false } },
 });
 

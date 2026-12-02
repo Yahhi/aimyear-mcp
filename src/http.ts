@@ -16,7 +16,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { Store, Notifications } from './store.js';
 import { AimService, AimError, ProRequiredError } from './service.js';
-import { registerTools, INSTRUCTIONS } from './tools.js';
+import { registerTools, INSTRUCTIONS, INSTRUCTIONS_NO_COMMERCE } from './tools.js';
 import { getAuth } from 'firebase-admin/auth';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { tick, pullDesktop } from './notifier.js';
@@ -42,7 +42,15 @@ import { sesSender } from './review/deliver.js';
 import { CARD_DIR, cardGonePage, cardMissingPage, cardPage } from './giftcard.js';
 
 /** Who is calling, for the record: the agent's name on sessions, and the OAuth client id. */
-export interface Caller { agent?: () => Promise<string | undefined>; clientId?: string; accountBackend?: AccountBackend; storeFor?: (uid: string) => Store; sendLive?: SendLive; proOffer?: ProOffer }
+export interface Caller { agent?: () => Promise<string | undefined>; clientId?: string; accountBackend?: AccountBackend; storeFor?: (uid: string) => Store; sendLive?: SendLive; proOffer?: ProOffer; noCommerce?: boolean }
+
+/**
+ * ChatGPT's MCP client: "openai-mcp/1.0.0" in our request logs, or an OAuth client that registered
+ * as ChatGPT. Its plugin directory forbids checkout links and upgrade offers (rule 5.1), so it
+ * gets the no-commerce surface (INSTRUCTIONS_NO_COMMERCE in tools.ts).
+ */
+export const isChatGptClient = (userAgent: string | undefined, agent?: string) =>
+  /\bopenai-mcp\b|chatgpt/i.test(userAgent ?? '') || agent === 'ChatGPT';
 
 /**
  * One request's server: the 2025-era McpServer (SDK 1.x) by default; src/modern.ts passes the
@@ -53,11 +61,11 @@ export function buildServer<S>(uid: string | null, clientSessionId: string, work
 export function buildServer(uid: string | null, clientSessionId: string, workplace: Workplace, socialDeps?: SocialDeps, caller: Caller = {}, make?: () => unknown) {
   // registerTools only calls registerTool / registerPrompt / registerResource, which both SDKs
   // have with the same arguments (2.x wraps the raw zod shapes itself; there is one zod).
-  const server = (make ? make() : new McpServer({ name: 'aimyear', version: VERSION }, { instructions: INSTRUCTIONS })) as McpServer;
-  if (!uid) { registerTools(server, null, null, null); return server; }
+  const server = (make ? make() : new McpServer({ name: 'aimyear', version: VERSION }, { instructions: caller.noCommerce ? INSTRUCTIONS_NO_COMMERCE : INSTRUCTIONS })) as McpServer;
+  if (!uid) { registerTools(server, null, null, null, undefined, undefined, '', !!caller.noCommerce); return server; }
   const store = caller.storeFor ? caller.storeFor(uid) : new Store(uid);
   const svc = new AimService(store, clientSessionId, workplace, caller.agent);
-  registerTools(server, svc, new SocialService(store, svc, socialDeps), new AccountService(caller.accountBackend ?? firestoreAccountBackend(), uid, caller.clientId), () => syncLive(store, { send: caller.sendLive }), caller.proOffer, uid);
+  registerTools(server, svc, new SocialService(store, svc, socialDeps), new AccountService(caller.accountBackend ?? firestoreAccountBackend(), uid, caller.clientId), () => syncLive(store, { send: caller.sendLive }), caller.proOffer, uid, !!caller.noCommerce);
   return server;
 }
 
@@ -270,6 +278,14 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
   // ---- Pro on the web: the signed checkout link (src/checkout.ts) ----
   // No sign-in: the link is the proof, and it only buys for the uid inside it. The Paddle
   // purchase reaches RevenueCat through POST /paddle/webhook, so Pro is checked as before.
+  // OpenAI's plugin dashboard checks the domain by fetching this token as plain text. It is set
+  // as an env var on the service, so setting or changing it needs no deploy of new code.
+  app.get('/.well-known/openai-apps-challenge', (_req, res) => {
+    const token = (process.env.OPENAI_APPS_CHALLENGE ?? '').trim();
+    if (!token) { res.status(404).type('text/plain').send('not set'); return; }
+    res.type('text/plain').send(token);
+  });
+
   app.get('/pro/checkout', async (req, res) => {
     const page = (status: number, html: string, csp = PLAIN_CSP) => {
       res.status(status).set({
@@ -364,14 +380,15 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
       return;
     }
     const workplace = (req.header('x-aimyear-workplace') as Workplace) ?? 'mobile';
-    const caller: Caller = signedIn ? { agent: signedIn.agent, clientId: signedIn.clientId, accountBackend: accounts(), storeFor, sendLive, proOffer: proOffer(signedIn.uid, baseUrl, checkout, uid => proCheck().isPro(uid)) } : {};
+    const noCommerce = isChatGptClient(req.header('user-agent'), signedIn?.via === 'oauth' ? await signedIn.agent().catch(() => undefined) : undefined);
+    const caller: Caller = signedIn ? { agent: signedIn.agent, clientId: signedIn.clientId, accountBackend: accounts(), storeFor, sendLive, proOffer: proOffer(signedIn.uid, baseUrl, checkout, uid => proCheck().isPro(uid)), noCommerce } : { noCommerce };
     const sessionLabel = signedIn ? `remote:${signedIn.client}` : 'anonymous';
 
     // 2026-07-28 traffic (src/modern.ts): the SDK 2.x handler, with skills. Everything else below, unchanged.
     const web = webRequest(new URL(req.originalUrl, baseUrl).href, req.headers, req.body);
     if (await isModern(web, req.body)) {
       const t0 = Date.now();
-      const build = () => buildServer(signedIn?.uid ?? null, sessionLabel, workplace, socialDeps, caller, newModernServer);
+      const build = () => buildServer(signedIn?.uid ?? null, sessionLabel, workplace, socialDeps, caller, () => newModernServer(noCommerce ? INSTRUCTIONS_NO_COMMERCE : INSTRUCTIONS));
       const answer = await modern.fetch(web, { parsedBody: req.body, authInfo: requestAuth(build, ctx.client) });
       const text = await answer.text();
       await logModern(req.body, text, ctx, Date.now() - t0);

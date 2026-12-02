@@ -108,6 +108,7 @@ export const ROUTES: Record<string, Entry> = {
   'GET /.well-known/oauth-authorization-server': pub('OAuth discovery (RFC 8414)'),
   'GET /.well-known/oauth-protected-resource': pub('OAuth discovery (RFC 9728)'),
   'GET /.well-known/oauth-protected-resource/mcp': pub('OAuth discovery for the /mcp resource'),
+  'GET /.well-known/openai-apps-challenge': pub('OpenAI plugin domain check: the token from the OpenAI dashboard (env OPENAI_APPS_CHALLENGE), 404 when unset'),
   'POST /register': pub('dynamic client registration: a client registers itself before anyone signs in'),
   'GET /authorize': pub('starts sign-in; the page signs the person in with Firebase'),
   'POST /authorize': pub('same as GET /authorize, form-encoded'),

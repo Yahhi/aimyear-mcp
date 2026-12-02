@@ -131,6 +131,7 @@ aim, plan, timer or history needs a sign-in. Anything not listed needs a sign-in
 | `GET /.well-known/oauth-authorization-server` | public | OAuth discovery (RFC 8414) |
 | `GET /.well-known/oauth-protected-resource` | public | OAuth discovery (RFC 9728) |
 | `GET /.well-known/oauth-protected-resource/mcp` | public | OAuth discovery for the /mcp resource |
+| `GET /.well-known/openai-apps-challenge` | public | OpenAI plugin domain check: the token from the OpenAI dashboard (env OPENAI_APPS_CHALLENGE), 404 when unset |
 | `POST /register` | public | dynamic client registration: a client registers itself before anyone signs in |
 | `GET /authorize` | public | starts sign-in; the page signs the person in with Firebase |
 | `POST /authorize` | public | same as GET /authorize, form-encoded |
