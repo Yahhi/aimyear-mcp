@@ -231,6 +231,19 @@ test('2025-06-18 and 2025-11-25: initialize, the lists and the resource answer a
   }
 });
 
+test('a 2025 call that names 2026-07-28 only in its header is served as 2025, not refused (Claude Code 2.1.333)', async () => {
+  const h = { 'MCP-Protocol-Version': MODERN_VERSION };
+  const list = await rpc(url, call(1, 'tools/list'), h);
+  assert.equal(list.status, 200, JSON.stringify(list.json));
+  assert.ok(list.json.result.tools.some((t: any) => t.name === 'get_goal'));
+  const r = await rpc(url, call(2, 'tools/call', { name: 'get_goal', arguments: {} }), { ...h, Authorization: `Bearer ${TOKEN}` });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.result.resultType, undefined, 'a 2025 answer');
+  // An unknown future version without the envelope too; a known 2025 version still passes as before.
+  assert.equal((await rpc(url, call(3, 'tools/list'), { 'MCP-Protocol-Version': '2099-01-01' })).status, 200);
+  assert.equal((await rpc(url, call(4, 'tools/list'), { 'MCP-Protocol-Version': '2025-06-18' })).status, 200);
+});
+
 test('2025-era signed-in calls still go through the 1.x SDK, and still need the token', async () => {
   const h = { 'MCP-Protocol-Version': '2025-06-18' };
   assert.equal((await rpc(url, call(1, 'tools/call', { name: 'get_goal', arguments: {} }), h)).status, 401);

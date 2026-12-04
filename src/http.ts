@@ -10,6 +10,7 @@
  *  4. none: only the public JSON-RPC methods answer (initialize, tools/list, …); anything
  *     else gets 401 with a WWW-Authenticate header that points to the OAuth discovery.
  */
+import { SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextprotocol/sdk/types.js';
 import express from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -125,6 +126,23 @@ export interface AppOptions {
   fetchFn?: typeof fetch;
   /** Gifts (src/gift.ts): tests pass their own; production builds them from the env. null: no gifts. */
   gifts?: (() => GiftDeps) | null;
+}
+
+/**
+ * A request without the 2026-07-28 envelope is 2025-era traffic, whatever its MCP-Protocol-Version
+ * header says. Claude Code 2.1.333 sent "MCP-Protocol-Version: 2026-07-28" on plain 2025 calls
+ * (2026-12-04), and the 1.x transport answered every one with 400 "Unsupported protocol version".
+ * A version the 1.x SDK does not know is dropped here, so the call is served as the 2025 call it
+ * is (the SDK then assumes its default version, as for a client that sends no header). Versions it
+ * knows are left alone. Hono builds the request from rawHeaders, so both copies go.
+ */
+export function dropUnservedVersionHeader(req: { headers: Record<string, unknown>; rawHeaders: string[] }): void {
+  const v = req.headers['mcp-protocol-version'];
+  if (typeof v !== 'string' || SUPPORTED_PROTOCOL_VERSIONS.includes(v.trim())) return;
+  delete req.headers['mcp-protocol-version'];
+  for (let i = req.rawHeaders.length - 2; i >= 0; i -= 2) {
+    if (req.rawHeaders[i].toLowerCase() === 'mcp-protocol-version') req.rawHeaders.splice(i, 2);
+  }
 }
 
 export function createApp({ tokens, baseUrl, provider, extraOrigins = [], socialDeps, verifyIdToken = realVerify, accountBackend, pro, notifications = () => new Notifications(), webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, storeFor = (uid: string) => new Store(uid), reviews, unsubscribeKey: unsubKey = unsubscribeKey(), sendLive, checkout = checkoutConfig(), emailOf, paddleWebhook = paddleWebhookConfig(), fetchFn = (...a) => fetch(...a), gifts }: AppOptions) {
@@ -398,6 +416,7 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
       return;
     }
 
+    dropUnservedVersionHeader(req);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     const server = buildServer(signedIn?.uid ?? null, sessionLabel, workplace, socialDeps, caller);
     instrument(transport, req.body, ctx);

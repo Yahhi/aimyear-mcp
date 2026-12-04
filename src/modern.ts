@@ -83,6 +83,15 @@ export function webRequest(url: string, headers: Record<string, string | string[
  */
 export async function isModern(request: Request, body: unknown): Promise<boolean> {
   if (body === undefined || body === null || typeof body !== 'object') return false;
+  // No per-request envelope means a 2025 call, even when the header names 2026-07-28: Claude Code
+  // 2.1.333 sent exactly that (2026-12-04), and v2 would refuse it for the missing _meta. The 1.x
+  // leg serves it instead (src/http.ts drops the header the 1.x SDK does not know).
+  if (!Array.isArray(body) && !hasEnvelope(body)) return false;
   try { return !(await isLegacyRequest(request, body)); } catch { return false; }
 }
+
+const hasEnvelope = (body: object): boolean => {
+  const meta = (body as { params?: { _meta?: unknown } }).params?._meta;
+  return !!meta && typeof meta === 'object' && 'io.modelcontextprotocol/protocolVersion' in meta;
+};
 
