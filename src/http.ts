@@ -18,6 +18,7 @@ import { Store, Notifications } from './store.js';
 import { AimService, AimError, ProRequiredError } from './service.js';
 import { registerTools, INSTRUCTIONS } from './tools.js';
 import { getAuth } from 'firebase-admin/auth';
+import { OAuth2Client } from 'google-auth-library';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { tick, pullDesktop } from './notifier.js';
 import { reportLive, syncLive, type SendLive } from './live.js';
@@ -92,9 +93,31 @@ export interface AppOptions {
   unsubscribeKey?: Buffer | null;
   /** Tests capture the Live Activity pushes; production sends them through FCM. */
   sendLive?: SendLive;
+  /** Checks the Cloud Scheduler call to /tick; tests pass their own, production checks Google's signed token. */
+  verifyTick?: VerifyTick;
 }
 
-export function createApp({ tokens, baseUrl, provider, extraOrigins = [], socialDeps, verifyIdToken = realVerify, accountBackend, pro, notifications = () => new Notifications(), webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, storeFor = (uid: string) => new Store(uid), reviews, unsubscribeKey: unsubKey = unsubscribeKey(), sendLive }: AppOptions) {
+/** True when a Bearer token on /tick is a Google-signed identity token of the scheduler's account. */
+export type VerifyTick = (token: string) => Promise<boolean>;
+
+/**
+ * Cloud Scheduler signs each /tick call with a Google identity token for its own service account
+ * (AIMYEAR_TICK_INVOKER), audience <base>/tick. No shared secret: before 0.13.5 the tick carried
+ * the static token in its URL, and every call wrote it into the request log.
+ */
+export function googleTickVerifier(baseUrl: URL, invoker = process.env.AIMYEAR_TICK_INVOKER?.trim()): VerifyTick {
+  const client = new OAuth2Client();
+  const audience = new URL('/tick', baseUrl).href;
+  return async (token) => {
+    if (!invoker || !token) return false;
+    try {
+      const p = (await client.verifyIdToken({ idToken: token, audience })).getPayload();
+      return !!p && p.email === invoker && p.email_verified === true;
+    } catch { return false; }
+  };
+}
+
+export function createApp({ tokens, baseUrl, provider, extraOrigins = [], socialDeps, verifyIdToken = realVerify, accountBackend, pro, notifications = () => new Notifications(), webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, storeFor = (uid: string) => new Store(uid), reviews, unsubscribeKey: unsubKey = unsubscribeKey(), sendLive, verifyTick = googleTickVerifier(baseUrl) }: AppOptions) {
   const accounts = () => accountBackend ?? firestoreAccountBackend();
   let realReviews: ReviewDeps | null = null;
   const reviewDeps = reviews ?? (() => (realReviews ??= realReviewDeps(baseUrl)));
@@ -104,6 +127,18 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
   const app = express();
   app.set('trust proxy', 1); // Cloud Run: one Google front end in front of us
   app.disable('x-powered-by');
+  // Security headers on every response. Nothing here is meant to be framed: the only HTML is the
+  // OAuth consent page (it sets its own stricter Referrer-Policy and frame-ancestors) and the
+  // unsubscribe page. MCP clients read JSON, so these change nothing for them.
+  app.use((_req, res, next) => {
+    res.set({
+      'Strict-Transport-Security': 'max-age=31536000',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'X-Frame-Options': 'DENY',
+    });
+    next();
+  });
 
   app.get('/health', (_req, res) => { res.json({ ok: true, version: VERSION }); });
 
@@ -118,9 +153,12 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
 
   app.use(express.json({ limit: '1mb' }));
 
-  // ---- the menu bar app and the scheduler (static tokens) ----
-  app.get('/now/:token', async (req, res) => {
-    const uid = tokens.get(String(req.params.token));
+  // ---- the menu bar app (static token) and the scheduler ----
+  // The token goes in the Authorization header, never in the path: Cloud Run writes every
+  // request URL into the request log. (Until 0.13.5 these were /now/:token and /pull/:token.)
+  const staticUid = (req: express.Request) => tokens.get((req.header('authorization') ?? '').replace(/^Bearer\s+/i, '').trim());
+  app.get('/now', async (req, res) => {
+    const uid = staticUid(req);
     if (!uid) { res.status(401).json({ error: 'unauthorized' }); return; }
     try {
       const svc = new AimService(storeFor(uid), 'now', 'desktop');
@@ -141,8 +179,8 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
   });
 
   // The Mac agent polls this every minute: reminders it claims are spoken locally.
-  app.post('/pull/:token', async (req, res) => {
-    const uid = tokens.get(String(req.params.token));
+  app.post('/pull', async (req, res) => {
+    const uid = staticUid(req);
     if (!uid) { res.status(401).json({ error: 'unauthorized' }); return; }
     try {
       const { reminders, continued } = await pullDesktop(uid, notifications());
@@ -150,9 +188,9 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
     } catch (e) { console.error('[pull] failed', e); res.status(500).json({ error: (e as Error).message }); }
   });
 
-  // Cloud Scheduler polls this every minute. The secret lives in the path.
-  app.post('/tick/:token', async (req, res) => {
-    if (!tokens.has(String(req.params.token))) { res.status(401).json({ error: 'unauthorized' }); return; }
+  // Cloud Scheduler polls this every minute, signed with its own Google identity token.
+  app.post('/tick', async (req, res) => {
+    if (!(await verifyTick((req.header('authorization') ?? '').replace(/^Bearer\s+/i, '').trim()))) { res.status(401).json({ error: 'unauthorized' }); return; }
     try {
       const result = await tick(notifications(), new Date(), undefined, { reviews: reviewDeps });
       if (result.processed) console.error('[tick]', JSON.stringify(result));
@@ -379,9 +417,8 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
   });
 
   const postOnly = (_req: express.Request, res: express.Response) => { res.status(405).set('Allow', 'POST').json({ error: 'stateless server: POST only' }); };
-  for (const path of ['/mcp', '/c/:token/mcp']) { app.get(path, postOnly); app.delete(path, postOnly); }
+  app.get('/mcp', postOnly); app.delete('/mcp', postOnly);
   app.post('/mcp', (req, res) => handle(req, res, bearer(req)).catch(e => { console.error(e); if (!res.headersSent) res.status(500).end(); }));
-  app.post('/c/:token/mcp', (req, res) => handle(req, res, String(req.params.token)).catch(e => { console.error(e); if (!res.headersSent) res.status(500).end(); }));
   // A malformed JSON body is a JSON-RPC parse error, not an HTML stack trace.
   app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (err?.type === 'entity.parse.failed') { res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); return; }

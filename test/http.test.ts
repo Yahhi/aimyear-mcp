@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startApp, rpc, call, INIT } from './helpers.js';
 import { TOOLS } from '../src/access.js';
+import { googleTickVerifier } from '../src/http.js';
 
 let app: Awaited<ReturnType<typeof startApp>>;
 before(async () => { app = await startApp(); });
@@ -64,7 +65,33 @@ test('OAuth discovery documents answer without a token', async () => {
   assert.equal(pr.resource, 'http://localhost:1/mcp');
 });
 
-test('the legacy menu bar endpoints still refuse a wrong token', async () => {
-  assert.equal((await fetch(`${app.url}/now/wrong`)).status, 401);
-  assert.equal((await fetch(`${app.url}/tick/wrong`, { method: 'POST' })).status, 401);
+test('the menu bar endpoints take the static token only from the Authorization header', async () => {
+  assert.equal((await fetch(`${app.url}/now`)).status, 401);
+  assert.equal((await fetch(`${app.url}/now`, { headers: { Authorization: 'Bearer wrong' } })).status, 401);
+  assert.equal((await fetch(`${app.url}/pull`, { method: 'POST', headers: { Authorization: 'Bearer wrong' } })).status, 401);
+  // The token never goes in a URL: Cloud Run logs every request URL.
+  assert.equal((await fetch(`${app.url}/now/t`)).status, 404);
+  assert.equal((await fetch(`${app.url}/pull/t`, { method: 'POST' })).status, 404);
+  assert.equal((await fetch(`${app.url}/tick/t`, { method: 'POST' })).status, 404);
+  assert.equal((await rpc(`${app.url}/c/t/mcp`, call(1, 'initialize', INIT))).status, 404);
+});
+
+test('/tick refuses the static token and anything the scheduler check does not accept', async () => {
+  assert.equal((await fetch(`${app.url}/tick`, { method: 'POST' })).status, 401);
+  assert.equal((await fetch(`${app.url}/tick`, { method: 'POST', headers: { Authorization: 'Bearer t' } })).status, 401);
+});
+
+test('the Google tick check fails closed: no invoker configured, or a token Google did not sign', async () => {
+  assert.equal(await googleTickVerifier(new URL('http://localhost:1'), '')('anything'), false);
+  assert.equal(await googleTickVerifier(new URL('http://localhost:1'), 'tick@example.iam.gserviceaccount.com')('not.a.jwt'), false);
+});
+
+test('every response carries the security headers (HSTS, nosniff, referrer, no framing)', async () => {
+  const r = await fetch(`${app.url}/health`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('strict-transport-security'), 'max-age=31536000');
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(r.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.equal(r.headers.get('x-frame-options'), 'DENY');
+  assert.equal(r.headers.get('x-powered-by'), null);
 });

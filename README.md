@@ -303,9 +303,16 @@ When you add a tool: give it an entry in `src/access.ts` (`npm test` fails witho
 ## Hosted (Cloud Run)
 
 ```bash
-gcloud run deploy aimyear-mcp --source . --project aimyear-app --region us-central1 \
+gcloud run deploy aimyear-mcp --source . --project aimyear-app --region europe-west1 \
   --service-account aimyear-mcp@aimyear-app.iam.gserviceaccount.com --quiet
 ```
+
+The service runs in europe-west1, next to Firestore (eur3), since 2026-11-20. Before, it ran in
+us-central1, and every Firestore read crossed the Atlantic: get_now took 3.3 s, now 0.8 s. The
+us-central1 copy still runs for the legacy run.app link (some /mcp clients and /desktop/reminders);
+do not deploy new code to it. Its traffic is pinned to the 0.13.3 image (revision aimyear-mcp-00049-lgf,
+2026-12-04, same image as before with `AIMYEAR_TOKENS` from Secret Manager). The Mac timer and the
+reminder agent moved to mcp.aimyear.com on 2026-12-04. The minute tick (Cloud Scheduler job `aimyear-tick`) calls `https://mcp.aimyear.com/tick`, signed (see below).
 
 The service runs as its own Google service account `aimyear-mcp@aimyear-app.iam.gserviceaccount.com`
 (2026-11-07; before, the shared Compute default account with Editor): Firestore
@@ -320,7 +327,7 @@ optionally `ANTHROPIC_WORKSPACE_ID`; never an `ANTHROPIC_API_KEY`. Values (not s
 service account `svac_01VanbEzt25gH1b31N8oMmWS`, workspace `wrkspc_012JqUtDCHQ6CErwifVXb6RD` (Default).
 Tested 2026-11-07 from a Cloud Run job as the account: exchange 200, token lifetime 600 s.
 
-Env vars on the service: `AIMYEAR_TOKENS`, `AIMYEAR_TZ`, `AIMYEAR_PROJECT`,
+Env vars on the service: `AIMYEAR_TOKENS` (Secret Manager secret), `AIMYEAR_TICK_INVOKER`, `AIMYEAR_TZ`, `AIMYEAR_PROJECT`,
 `AIMYEAR_BASE_URL=https://mcp.aimyear.com`, `AIMYEAR_SOCIAL_KEY` (as a Secret Manager secret,
 never a plain env value), `AIMYEAR_PRO_UIDS`, and for Pro `REVENUECAT_SECRET_KEY` and
 `REVENUECAT_WEBHOOK_AUTH` (Secret Manager secrets) and optionally `REVENUECAT_ENTITLEMENT`.
@@ -331,7 +338,13 @@ For the weekly review email: `AWS_ROLE_ARN=arn:aws:iam::539247463479:role/aimyea
 (Easy DKIM on, DMARC `p=none`).
 The RevenueCat webhook URL is `https://mcp.aimyear.com/revenuecat/webhook`. `mcp.aimyear.com` is a Cloud Run domain mapping
 (CNAME to `ghs.googlehosted.com` in Route 53) and is in Firebase Auth's authorized domains.
-Health: `/health`. The legacy URL `https://<service>/c/<token>/mcp` still works.
+Health: `/health`. Static tokens travel only in the `Authorization` header (`GET /now`, `POST /pull`,
+`POST /mcp`), never in a URL, because Cloud Run writes every request URL into the request log. The
+old `/c/<token>/mcp`, `/now/<token>`, `/pull/<token>` and `/tick/<token>` were removed in 0.13.5.
+`AIMYEAR_TOKENS` is a Secret Manager secret. The minute tick (`POST /tick`) carries no secret: Cloud
+Scheduler signs it with a Google identity token of `aimyear-tick-invoker@aimyear-app.iam.gserviceaccount.com`
+(a service account with no roles), audience `https://mcp.aimyear.com/tick`, and the server accepts
+only that account (`AIMYEAR_TICK_INVOKER`).
 
 Call analytics: `scripts/mcp-calls.sh [1d]` prints calls per tool and the call sequences
 per person and client.

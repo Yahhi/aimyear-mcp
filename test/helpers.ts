@@ -4,11 +4,11 @@ import { createApp } from '../src/http.js';
 import { FirestoreOAuthProvider } from '../src/oauth.js';
 
 /** An in-process server on a free port. db is a stub unless a test passes a real one. */
-export async function startApp(opts: { tokens?: Map<string, string>; provider?: FirestoreOAuthProvider } = {}) {
+export async function startApp(opts: { tokens?: Map<string, string>; provider?: FirestoreOAuthProvider; verifyTick?: (token: string) => Promise<boolean> } = {}) {
   const base = new URL('http://localhost:0');
   let server!: Server;
   await new Promise<void>(resolve => {
-    const app = createApp({ tokens: opts.tokens ?? new Map([['t', 'nobody']]), baseUrl: new URL('http://localhost:1'), provider: opts.provider ?? new FirestoreOAuthProvider(new URL('http://localhost:1/mcp'), {} as any) });
+    const app = createApp({ tokens: opts.tokens ?? new Map([['t', 'nobody']]), baseUrl: new URL('http://localhost:1'), provider: opts.provider ?? new FirestoreOAuthProvider(new URL('http://localhost:1/mcp'), {} as any), verifyTick: opts.verifyTick ?? (async () => false) });
     server = app.listen(0, () => resolve());
   });
   base.port = String((server.address() as AddressInfo).port);

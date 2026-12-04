@@ -90,18 +90,15 @@ aim, plan, timer or history needs a sign-in. Anything not listed needs a sign-in
 |---|---|---|
 | `GET /health` | public | liveness and version |
 | `POST /mcp` | auth | MCP endpoint (Bearer: OAuth access token, static token or the app's Firebase ID token); methods marked public in METHODS answer without a token |
-| `POST /c/:token/mcp` | auth | legacy connector URL with the token in the path |
 | `GET /mcp` | public | 405: the server is stateless, POST only |
 | `DELETE /mcp` | public | 405: the server is stateless, POST only |
-| `GET /c/:token/mcp` | public | 405: the server is stateless, POST only |
-| `DELETE /c/:token/mcp` | public | 405: the server is stateless, POST only |
-| `GET /now/:token` | auth | the person's running timer, for the menu bar app |
-| `POST /pull/:token` | auth | claims the person's desktop reminders |
+| `GET /now` | auth | the person's running timer, for the menu bar app (Bearer: static token) |
+| `POST /pull` | auth | claims the person's desktop reminders (Bearer: static token) |
 | `POST /social/post` | auth | the Post action of the evening offer: posts the person's day at their explicit request (Bearer token) |
 | `GET /social/auto-posts` | auth | the person's automatic WIP todos of a day, for the app (Bearer token) |
 | `POST /social/auto-posts/:id/cancel` | auth | Cancel on the person's automatic WIP todo: it does not post (Bearer token) |
 | `POST /social/auto-posts/:id/edit` | auth | Edit on the person's automatic WIP todo: their text, posted at once on their WIP (Bearer token, Pro) |
-| `POST /tick/:token` | admin | scheduler: delivers due reminders and automatic WIP todos for everyone |
+| `POST /tick` | admin | scheduler: delivers due reminders and automatic WIP todos for everyone (Bearer: Google identity token of AIMYEAR_TICK_INVOKER) |
 | `POST /desktop/reminders` | auth | a desktop app takes the person's due reminders (Bearer token) |
 | `POST /desktop/reminders/action` | auth | Break or Snooze on the person's stand-up reminder (Bearer token) |
 | `POST /devices/live-activity` | auth | the person's iPhone reports its Live Activity tokens for the running timer (Bearer token, Pro) |
