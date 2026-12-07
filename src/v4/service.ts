@@ -701,12 +701,15 @@ export class V4Service {
     return reasoned(this.deps.isPro, this.store.uid, 'verdict', async () => {
       const aim = await this.store.getAim();
       if (!aim) return null;
-      if (!fresh) { const cached = await this.store.getReview(today); if (cached) return cached; }
       const weeks = this.rules.settings.not_working_weeks;
       const [path, entries, progress, vault, style] = await Promise.all([
         this.store.getPath(), this.store.listEntries(addDays(weekStart(today), -7 * (weeks + 1)), today), this.store.listProgress(), this.store.listVault(),
         resolveStyle(s.style, this.deps.styles ?? null, this.rules, !!this.deps.stylesEnabled),
       ]);
+      // The day's verdict is reused only while what it was judged on is unchanged: the aim, the
+      // path, the entries, the progress and the vault. A change in any of them writes a new one.
+      const basis = verdictBasis(aim, path, entries, progress, vault, s.weekly_target);
+      if (!fresh) { const cached = await this.store.getReview(today); if (cached && cached.basis === basis) return cached; }
       const aimStart = this.aimStart(aim, s.timezone, today);
       const j = judge({ today, tz: s.timezone, aim, aimStart, path, entries, progress, vault, weeklyTarget: s.weekly_target, settings: this.rules.settings });
       const facts = periodFacts({ period: 'week', date: today, today, tz: s.timezone, aim, path, entries, progress, weeklyTarget: s.weekly_target, minSession: this.rules.settings.min_session_minutes, quiet: true, aimStart });
@@ -731,7 +734,7 @@ export class V4Service {
         id: today, date: today, label: j.label, reasons: j.reasons,
         words: out?.words || codeWords(j.label, j.reasons, j.track, pickStep?.title ?? null, j.stale),
         push_first: { step: pickStep ? { id: pickStep.id, title: pickStep.title, stage: pickStep.stage, later: !pickStep.current } : null, idea: pickIdea ? { id: pickIdea.id, text: pickIdea.text } : null, question, why: out?.why || (pickStep ? (!pickStep.current ? `No current stage has a hard step left; this hard step of "${pickStep.stage}" moves forward.` : pickStep.hard ? 'It is the hard part of the current stage.' : 'It is the next step of the current stage.') : '') },
-        track: j.track, stale: j.stale, judged_by: out ? 'opus' : 'code', at: this.now().toISOString(), rules_version: this.rules.version,
+        track: j.track, stale: j.stale, judged_by: out ? 'opus' : 'code', at: this.now().toISOString(), rules_version: this.rules.version, basis,
       };
       await this.store.saveReview(v);
       return v;
@@ -860,4 +863,14 @@ function codeWords(label: Label, reasons: string[], track: Verdict['track'], ste
     return `Behind: ${why}.${first}`;
   }
   return `On track${reasons.includes('too_early') ? ' (the first week: not enough record to judge yet)' : ''}.${first}`;
+}
+
+/** What a verdict was judged on, as one string: when it changes, the stored verdict is stale. */
+export function verdictBasis(aim: { updated_at?: string } | null, path: { updated_at: string; stages: { id: string; status: string; value?: number | null; due?: string | null }[]; steps: { id: string; status: string; title: string }[] }, entries: { id: string; toward_aim?: boolean | null; hard?: boolean | null }[], progress: { id: string; value: number }[], vault: { id: string; updated_at?: string }[], weeklyTarget: number): string {
+  const e = entries.map(x => `${x.id}:${x.toward_aim ? 1 : 0}${x.hard ? 1 : 0}`).sort().join(',');
+  const p = progress.map(x => `${x.id}=${x.value}`).sort().join(',');
+  const v = vault.map(x => `${x.id}@${x.updated_at ?? ''}`).sort().join(',');
+  const st = path.stages.map(x => `${x.id}:${x.status}:${x.value ?? ''}:${x.due ?? ''}`).join(',');
+  const sp = path.steps.map(x => `${x.id}:${x.status}:${x.title}`).join(',');
+  return [aim?.updated_at ?? '', path.updated_at, st, sp, weeklyTarget, e, p, v].join('|');
 }

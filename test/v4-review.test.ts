@@ -132,6 +132,9 @@ test('get_brief: today\'s verdict, made once a day, with what to push first (Pro
   const opusCalls = reviewer.tiers().filter(t => t === 'opus').length;
   await s.svc.getBrief();
   assert.equal(reviewer.tiers().filter(t => t === 'opus').length, opusCalls, 'the second brief of the day reuses the verdict');
+  await s.svc.setPath({ stages: [{ id: b1.path.current[0].stage.id, title: 'First stage of five', steps: [{ id: b1.push_first.step.id, title: 'Email 10 people from the waitlist' }, { title: 'Call 3 people who replied' }] }] });
+  await s.svc.getBrief();
+  assert.equal(reviewer.tiers().filter(t => t === 'opus').length, opusCalls + 1, 'a changed path writes a new verdict the same day');
   const free = setup({ jev: sureJev(), isPro: false });
   const b2 = await free.svc.getBrief() as any;
   assert.equal(b2.verdict, null);

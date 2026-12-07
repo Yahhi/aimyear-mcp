@@ -179,6 +179,8 @@ export interface Verdict {
   id: string;
   date: string;
   label: 'on_track' | 'behind' | 'not_working';
+  /** What it was judged on (service.ts verdictBasis); a stored verdict with another basis is stale. */
+  basis?: string;
   /** Codes from src/v4/review.ts judge(). */
   reasons: string[];
   /** The model's words (or plain words from code when no model answered). */
