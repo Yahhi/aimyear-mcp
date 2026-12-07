@@ -226,7 +226,7 @@ test('get_brief: what runs, today\'s entries, the week against the target, the s
   assert.equal(b.shape.today.level, 'lighter');
   assert.equal(b.verdict, null);
   assert.equal(b.push_first, null);
-  assert.match(b.speak, /Aim: 15 paying customers.*Running: "onboarding emails".*2 of 4 days toward the aim this week.*Today is marked lighter/);
+  assert.match(b.speak, /Aim: "15 paying customers.*Running: "onboarding emails".*2 of 4 days toward the aim this week.*Today is marked lighter/);
   // Quiet: no minutes anywhere in the brief.
   store.settings!.tracking = 'quiet';
   const q = await svc.getBrief() as any;

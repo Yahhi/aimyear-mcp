@@ -140,6 +140,42 @@ export class Gate {
 
   get rules() { return this.deps.rules; }
 
+  /**
+   * A reasoned answer (Pro, src/v4/pro-line.ts): one model call outside the gate's levels, for
+   * the verdict, a replacement for a stopped step, or an idea's placement. Logged like a gate
+   * decision (kind "reasoned:<what>"). null when Claude is not configured or the call failed:
+   * the caller then answers with facts only or asks the person.
+   */
+  async reason<T>(o: { uid: string; tool: string; what: string; tier: Tier; task: string; input: unknown; schema: Record<string, unknown>; parse: (json: unknown) => T | null; style?: ResolvedStyle | null }): Promise<T | null> {
+    const rb = this.deps.rules;
+    const t0 = Date.now();
+    const steps: LevelStep[] = [];
+    let value: T | null = null;
+    if (!this.deps.reviewer) steps.push({ level: o.tier, did: 'skipped', latency_ms: 0, cost_usd: 0, note: 'no Claude federation' });
+    else {
+      try {
+        const r = await this.deps.reviewer.call({
+          tier: o.tier,
+          system: `You are AimYear's judge. AimYear keeps one person's big aim for the year and an honest record of the work toward it. Answer in the JSON schema, in plain words, from the facts given only: never invent a number, a name or a result.\n\n${o.task}\n\nThe rules (rules/aimyear-rules.md, version ${rb.version}):\n\n${rb.text}`,
+          extra: o.style?.voice ? `Voice for this person (working style "${o.style.ref.id}" v${o.style.ref.version}): ${o.style.voice}` : undefined,
+          input: o.input, schema: o.schema,
+        });
+        value = o.parse(r.json);
+        steps.push({ level: o.tier, did: value === null ? 'failed' : 'settled', model: r.model, latency_ms: Date.now() - t0, cost_usd: round6(costOf(r.model, r.input_tokens, r.output_tokens)), ...(value === null ? { note: 'answer did not match the schema' } : {}) });
+      } catch (e) {
+        steps.push({ level: o.tier, did: 'failed', model: MODELS[o.tier], latency_ms: Date.now() - t0, cost_usd: 0, note: (e as Error).message.slice(0, 80) });
+      }
+    }
+    const rec: GateLogRecord = {
+      at: (this.deps.now?.() ?? new Date()).toISOString(), uid: o.uid, tool: o.tool, kind: `reasoned:${o.what}`,
+      level_reached: o.tier, outcome: value === null ? 'unavailable' : 'done', degraded: value === null, rules_broken: [],
+      steps, latency_ms: Date.now() - t0, cost_usd: round6(steps.reduce((a, s) => a + s.cost_usd, 0)), rules_version: rb.version, style: o.style?.ref ?? null,
+    };
+    if (this.deps.stdout !== false) emitGateLine(rec);
+    await this.deps.log.record(rec);
+    return value;
+  }
+
   async review<F>(spec: Spec<F>, fields: F, ctx: GateContext): Promise<GateResult<F>> {
     const t0 = Date.now();
     const steps: LevelStep[] = [];

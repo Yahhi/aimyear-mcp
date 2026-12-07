@@ -6,23 +6,35 @@ import { MemoryGateLog } from '../src/v4/gate/log.js';
 import { rules } from '../src/v4/rules.js';
 import { V4Service } from '../src/v4/service.js';
 import { EMPTY_TIMER, type V4Store } from '../src/v4/store.js';
-import type { DayShape, Entry, RunningSession, Timer, V4Aim, V4Settings, V4Step, WeekShape } from '../src/v4/types.js';
+import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Step, type Timer, type V4Aim, type V4Settings, type WeekShape } from '../src/v4/types.js';
+import { openStepsForJudging } from '../src/v4/path.js';
 import type { StyleDoc, StyleSource } from '../src/v4/styles.js';
 
 export class MemoryV4Store implements V4Store {
   readonly uid = 'u1';
   settings: V4Settings | null = null;
   aim: V4Aim | null = null;
-  steps: V4Step[] = [];
+  path: Path = EMPTY_PATH();
+  progress = new Map<string, Progress>();
   entries = new Map<string, Entry>();
   timer: Timer = EMPTY_TIMER();
   week: WeekShape | null = null;
   days = new Map<string, DayShape>();
   writes = 0;
+  /** A one-stage path with these steps, for tests about the classifier's step choice. */
+  setSteps(list: { id: string; title: string; status: Step['status'] }[]) {
+    this.path = { tracks: [], stages: [{ id: 'st1', track: null, title: 'First stage', kind: 'steps', metric: null, target: null, value: null, due: null, status: 'doing', done_note: null, stop_reason: null, ended_at: null }],
+      steps: list.map(x => ({ ...x, stage: 'st1', hard: null, done_note: null, stop_reason: null, replaced_by: null, ended_at: null })), updated_at: '' };
+  }
   async getSettings() { return structuredClone(this.settings); }
   async saveSettings(s: V4Settings) { this.settings = structuredClone(s); this.writes++; }
   async getAim() { return structuredClone(this.aim); }
-  async getOpenSteps() { return this.steps.filter(s => s.status === 'todo' || s.status === 'doing').map(s => ({ ...s })); }
+  async saveAim(a: V4Aim) { this.aim = structuredClone(a); this.writes++; }
+  async getPath() { return structuredClone(this.path); }
+  async savePath(p: Path) { this.path = structuredClone(p); this.writes++; }
+  async getOpenSteps() { return openStepsForJudging(this.path); }
+  async saveProgress(p: Progress) { this.progress.set(p.id, structuredClone(p)); this.writes++; }
+  async listProgress(target?: string) { return [...this.progress.values()].filter(p => !target || p.target === target).sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at)).map(p => structuredClone(p)); }
   async getEntry(id: string) { const e = this.entries.get(id); return e ? structuredClone(e) : null; }
   async saveEntry(e: Entry) { this.entries.set(e.id, structuredClone(e)); this.writes++; }
   async deleteEntry(id: string) { this.entries.delete(id); this.writes++; }

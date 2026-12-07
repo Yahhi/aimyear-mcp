@@ -6,8 +6,10 @@
  * v4 and users: the root is v4/{env}, default v4/main (AIMYEAR_V4_ROOT). Per person:
  *
  *   {root}/users/{uid}/settings/main     V4Settings
- *   {root}/users/{uid}/aim/main          V4Aim (written from step 2)
- *   {root}/users/{uid}/steps/{id}        V4Step (written from step 2)
+ *   {root}/users/{uid}/aim/main          V4Aim
+ *   {root}/users/{uid}/path/main         Path: tracks, stages and steps in one document, so
+ *                                        set_path replaces it at once (a person's path is small)
+ *   {root}/users/{uid}/progress/{id}     Progress: values of the aim and of countable stages
  *   {root}/users/{uid}/entries/{id}      Entry
  *   {root}/users/{uid}/timer/main        Timer
  *   {root}/users/{uid}/shape/week        WeekShape
@@ -17,7 +19,8 @@
  */
 import type { Firestore } from 'firebase-admin/firestore';
 import type { StyleSource, StyleDoc } from './styles.js';
-import type { DayShape, Entry, RunningSession, Timer, V4Aim, V4Settings, V4Step, WeekShape } from './types.js';
+import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Timer, type V4Aim, type V4Settings, type V4Step, type WeekShape } from './types.js';
+import { openStepsForJudging } from './path.js';
 
 export const v4Root = (env: NodeJS.ProcessEnv = process.env) => (env.AIMYEAR_V4_ROOT ?? 'v4/main').replace(/^\/+|\/+$/g, '');
 
@@ -26,8 +29,14 @@ export interface V4Store {
   getSettings(): Promise<V4Settings | null>;
   saveSettings(s: V4Settings): Promise<void>;
   getAim(): Promise<V4Aim | null>;
-  /** Open steps of the path (todo or doing), in order. Empty until step 2 writes the path. */
+  saveAim(a: V4Aim): Promise<void>;
+  getPath(): Promise<Path>;
+  savePath(p: Path): Promise<void>;
+  /** The open steps of each track's current stage, in order: what an entry can belong to. */
   getOpenSteps(): Promise<V4Step[]>;
+  saveProgress(p: Progress): Promise<void>;
+  /** Values of one target ("aim" or a stage id), or of all, oldest first. */
+  listProgress(target?: string): Promise<Progress[]>;
   getEntry(id: string): Promise<Entry | null>;
   saveEntry(e: Entry): Promise<void>;
   deleteEntry(id: string): Promise<void>;
@@ -56,9 +65,15 @@ export class FirestoreV4Store implements V4Store {
   async getSettings() { return ((await this.one<V4Settings>('settings', 'main').get()).data() ?? null); }
   async saveSettings(s: V4Settings) { await this.one('settings', 'main').set(plain(s)); }
   async getAim() { return ((await this.one<V4Aim>('aim', 'main').get()).data() ?? null); }
-  async getOpenSteps() {
-    const snap = await this.user().collection('steps').where('status', 'in', ['todo', 'doing']).get();
-    return snap.docs.map(d => d.data() as V4Step & { order?: number }).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  async saveAim(a: V4Aim) { await this.one('aim', 'main').set(plain(a)); }
+  async getPath() { return ((await this.one<Path>('path', 'main').get()).data() ?? EMPTY_PATH()); }
+  async savePath(p: Path) { await this.one('path', 'main').set(plain(p)); }
+  async getOpenSteps() { return openStepsForJudging(await this.getPath()); }
+  async saveProgress(p: Progress) { await this.one('progress', p.id).set(plain(p)); }
+  async listProgress(target?: string) {
+    const col = this.user().collection('progress');
+    const snap = await (target ? col.where('target', '==', target) : col).get();
+    return snap.docs.map(d => d.data() as Progress).sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
   }
   async getEntry(id: string) { return ((await this.one<Entry>('entries', id).get()).data() ?? null); }
   async saveEntry(e: Entry) { await this.one('entries', e.id).set(plain(e)); }

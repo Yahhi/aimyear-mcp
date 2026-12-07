@@ -13,7 +13,7 @@ import { AREAS, DAY_LEVELS, TRACKINGS, WEEKDAYS } from './types.js';
 
 export const V4_INSTRUCTIONS = `AimYear keeps one person's big aim for the year and an honest record of what moved toward it. Every tool acts as the signed-in person.
 
-Start every chat with get_brief and say its speak line: what runs, today's entries, and the days toward the aim this week against the weekly target (the number AimYear leads with, not a streak).
+Start every chat with get_brief and say its speak line: the aim and its number, the next step of each current stage, what runs, today's entries, and the days toward the aim this week against the weekly target (the number AimYear leads with, not a streak).\n\nThe aim and the path: one big aim (set_aim; it asks one question at a time until the aim is countable and within 12 months). The path (get_path / set_path) has up to 3 tracks, each with ordered stages and concrete steps; hard first. Nothing ends silently: a step or stage ends done with a done_note (what came back) or stopped with a stop_reason (edit_step / edit_stage). record_progress records the aim's number when it moves.
 
 The record: an entry is one fact of work that already happened. A move (add_entry without minutes) and a session (start_work → stop_work, or add_entry with minutes) count the same; minutes never add weight. Say what changed: who, how many, what came back ("emailed 3 founders about a pilot; 1 replied"), not "worked on marketing". AimYear's reviewer judges each entry: toward the aim or not, the hard part or not. If the person disagrees, correct it with edit_entry (toward_aim, hard); the correction is kept. Start or stop the timer only when the person asks; recording past work with add_entry is always fine. A session under 2 minutes is an accidental start and is not recorded.
 
@@ -35,11 +35,12 @@ const KINDS: Record<string, Kind> = {
   add_entry: 'write', start_work: 'write', stop_work: 'write',
   edit_entry: 'idempotent', set_settings: 'idempotent', describe_week: 'destructive', describe_day: 'idempotent',
   delete_entry: 'destructive',
+  get_path: 'read', set_aim: 'idempotent', set_path: 'destructive', edit_step: 'write', edit_stage: 'write', record_progress: 'idempotent',
 };
 const titleOf = (name: string) => name.split('_').map((w, i) => i === 0 ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
 const annotations = (name: string) => {
   const k = KINDS[name];
-  return { title: titleOf(name), readOnlyHint: k === 'read', destructiveHint: k === 'destructive', idempotentHint: k === 'read' || k === 'idempotent' || name === 'describe_week', openWorldHint: false };
+  return { title: titleOf(name), readOnlyHint: k === 'read', destructiveHint: k === 'destructive', idempotentHint: k === 'read' || k === 'idempotent' || name === 'describe_week' || name === 'set_path', openWorldHint: false };
 };
 
 const text = (x: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x) }] });
@@ -112,6 +113,46 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
     tracking: z.enum(TRACKINGS).optional(),
     weekly_target: z.number().int().optional(),
   }, a => s.setSettings(a));
+
+  // ---- the aim and the path (step 2) ----
+  const status = z.enum(['todo', 'doing', 'done', 'stopped']);
+
+  t('set_aim', 'Draft and save the one aim in one tool. Send what the person said; until the aim is good the answer is needs_changes with the next question to ask (one at a time). A count aim: title, metric, baseline (today), target, deadline within 12 months. A done aim (checked yes or no): title and deadline only. Keep the aim big; the first stage is where it gets achievable. Replaces the current aim.' + REVIEWED, {
+    kind: z.enum(['count', 'done']).optional().describe('count (default): a number to move; done: a one-time result'),
+    title: z.string().max(300).optional().describe('the aim in one sentence, e.g. "15 paying customers for AimYear Pro"'),
+    metric: z.string().max(120).optional().describe('count: the one number and its unit, e.g. "paying customers"'),
+    baseline: z.number().optional().describe('count: the number today'), target: z.number().optional().describe('count: the number at the deadline'),
+    deadline: date.optional().describe('YYYY-MM-DD, within 12 months'),
+    why: z.string().max(600).optional().describe('why it matters, in the person\'s words'), area: area.optional(),
+  }, a => s.setAim(a));
+
+  t('get_path', 'The whole path toward the aim: tracks (up to 3 ways to the same aim), stages in order with their status, value and due date, and each stage\'s steps with ids, status, done notes and stop reasons. Each track\'s current stage is its first open one; its next step is its first open step.', {}, () => s.getPath());
+
+  t('set_path', 'Replace the whole path in one call: tracks, stages and their steps, in order. Keep an existing stage or step by sending its id (from get_path); leave id out for a new one. An open stage or step cannot be left out: stop it first with edit_step / edit_stage and a reason. Done and stopped ones stay as history even when not sent. Steps are concrete actions; the first step of each stage is on the hard part (asking, selling, sending, publishing), preparation only when it blocks.' + REVIEWED, {
+    tracks: z.array(z.object({ id: z.string().optional(), title: z.string().max(120), reach: z.string().max(300).describe('how this track alone would reach the aim') })).max(5).optional().describe('0 to 3; leave out for one plain list of stages'),
+    stages: z.array(z.object({
+      id: z.string().optional(), track: z.string().optional().describe('the track\'s id or title, when there are tracks'),
+      title: z.string().max(200).describe('what will be true when the stage is done'),
+      kind: z.enum(['count', 'steps']).optional(), metric: z.string().max(120).optional(), target: z.number().optional(), due: date.optional(),
+      steps: z.array(z.object({ id: z.string().optional(), title: z.string().max(300) })).max(30).optional(),
+    })).max(30),
+  }, a => s.setPath(a));
+
+  t('edit_step', 'Change one step: a new title, doing, done (done_note says what came back: who answered, how many, what moved; recorded as a move toward the aim) or stopped (stop_reason required; replaced_by names the new step, or AimYear proposes one for Pro, or says to ask the person). Done and stopped steps stay as history.' + REVIEWED, {
+    id: z.string().min(1).max(64), title: z.string().max(300).optional(), status: status.optional(),
+    done_note: z.string().max(600).optional(), stop_reason: z.string().max(600).optional(), replaced_by: z.string().max(300).optional().describe('the step that replaces a stopped one'),
+  }, a => s.editStep(a));
+
+  t('edit_stage', 'Change one stage: title, metric and target, due date, or finish it: done with done_note (what came back), or stopped with stop_reason. Its open steps end with it, with the reason recorded. AimYear proposes what replaces a stopped stage (Pro) or says to ask.' + REVIEWED, {
+    id: z.string().min(1).max(64), title: z.string().max(200).optional(), status: status.optional(),
+    done_note: z.string().max(600).optional(), stop_reason: z.string().max(600).optional(),
+    metric: z.string().max(120).optional(), target: z.number().optional(), due: date.nullable().optional(),
+  }, a => s.editStage(a));
+
+  t('record_progress', 'Record a value of the aim\'s metric (target "aim", the default) or of a countable stage (its id), on a date (default today), with a note of what moved it ("Joey paid $100"). One value per date; sending it again corrects it. A countable stage that reaches its target is done. For a done aim: 1 when done.' + REVIEWED, {
+    target: z.string().max(64).optional().describe('"aim" or a stage id from get_path'), value: z.number(), date: date.optional(),
+    note: z.string().max(600).nullable().optional(),
+  }, a => s.recordProgress(a));
 
   // ---- feedback to the maintainers (src/problems.ts), the same tool as the current service ----
   server.registerTool(problems.FEEDBACK_TOOL, {

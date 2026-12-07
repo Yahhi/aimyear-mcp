@@ -14,6 +14,7 @@ export const V4_TOOLS: Record<string, Entry> = {
   start_work: write, stop_work: write,
   describe_week: write, describe_day: write,
   get_settings: read, set_settings: write,
+  set_aim: write, get_path: read, set_path: write, edit_step: write, edit_stage: write, record_progress: write,
   send_feedback: { level: 'auth', why: 'sends the agent\'s note about the tools to the AimYear maintainers through problems.dev, masked for secrets and emails and not tied to the person; reads and changes none of their data' },
 };
 

@@ -22,8 +22,8 @@ export interface GateLogRecord {
   kind: string;
   /** The highest level that ran. */
   level_reached: Level;
-  /** The envelope's result. */
-  outcome: Result;
+  /** The envelope's result; for a reasoned answer (kind reasoned:*), done or unavailable. */
+  outcome: Result | 'unavailable';
   /** Saved without a model's judgement because every model level was unavailable. */
   degraded: boolean;
   rules_broken: string[];

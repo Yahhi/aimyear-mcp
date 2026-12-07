@@ -1,0 +1,276 @@
+/**
+ * Step 2 writes through the gate: the aim (set_aim), the whole path (set_path), and finishing,
+ * stopping or renaming a step or a stage (edit_step, edit_stage). Rules: aim.*, path.*,
+ * step.*, stage.hard_first (rules/aimyear-rules.md). No keyword lists: whether an aim is
+ * countable and a step concrete or hard is asked of JEV and the models.
+ */
+import { randomUUID } from 'node:crypto';
+import { daysBetween, isValidDate } from '../../dates.js';
+import { needsChanges, refused, type Change, type Request } from '../envelope.js';
+import type { RuleBook } from '../rules.js';
+import { isOpen, type Area, type Path, type Stage, type Status, type Step, type Track, type V4Aim } from '../types.js';
+import { askFrom, sure, type Spec } from './gate.js';
+import type { Questions } from './jev.js';
+import { normWhat } from './specs.js';
+
+const newId = () => randomUUID().slice(0, 10);
+const one = (rules: string[], r: Request) => ({ ok: false as const, rules, reply: needsChanges([r], r.problem) });
+
+// ---------- the aim ----------
+
+export interface AimDraft { kind?: 'count' | 'done'; title?: string; metric?: string; baseline?: number; target?: number; deadline?: string; why?: string; area?: Area }
+
+export function aimSpec(rules: RuleBook, opts: { today: string }): Spec<AimDraft> {
+  const s = rules.settings;
+  return {
+    kind: 'aim', tool: 'set_aim', saveUnjudged: true,
+    task: 'Check the aim against the method (rules method.one_aim, method.big_aim, aim.*): one big aim, countable or checkable yes or no, within 12 months. A wish is not an aim: rewrite it into a countable aim using only what the person said, and ask for the number they must give. Never shrink an aim to make it safe: keep it big and say that the first stage should be achievable.',
+    describe: f => f,
+    code(f) {
+      rules.rule('aim.fields'); rules.rule('aim.horizon');
+      const kind = f.kind ?? 'count';
+      const title = normWhat(f.title ?? '');
+      if (title.length < 5) return one(['aim.fields'], { field: 'title', problem: 'What is the aim, in one sentence?', example: '15 paying customers for AimYear Pro' });
+      if (kind === 'count') {
+        if (!f.metric || normWhat(f.metric).length < 2) return one(['aim.fields'], { field: 'metric', problem: 'What is the one number you will measure, and in what unit?', example: 'paying customers' });
+        if (f.baseline === undefined || !Number.isFinite(f.baseline)) return one(['aim.fields'], { field: 'baseline', problem: 'Where is that number today?', example: '0' });
+        if (f.target === undefined || !Number.isFinite(f.target)) return one(['aim.fields'], { field: 'target', problem: 'What should the number be at the deadline?', example: '15' });
+        if (f.target === f.baseline) return one(['aim.fields'], { field: 'target', problem: 'The target must differ from today\'s value.', example: String((f.baseline ?? 0) + 10) });
+      } else if (f.metric !== undefined || f.baseline !== undefined || f.target !== undefined) {
+        return one(['aim.fields'], { field: 'kind', problem: 'A done aim (checked yes or no) has no metric, baseline or target. Use kind count for a number.', example: '{"kind": "count", "metric": "paying customers", "baseline": 0, "target": 15}' });
+      }
+      if (!f.deadline || !isValidDate(f.deadline)) return one(['aim.fields'], { field: 'deadline', problem: 'By which date? YYYY-MM-DD, within 12 months.', example: opts.today.slice(0, 4) + '-12-31' });
+      const days = daysBetween(opts.today, f.deadline);
+      if (days <= 0) return one(['aim.horizon'], { field: 'deadline', problem: 'The deadline is in the past; pick one in the next 12 months.', example: f.deadline.replace(/^\d{4}/, String(Number(opts.today.slice(0, 4)) + 1)) });
+      if (days > s.aim_horizon_days) return one(['aim.horizon'], { field: 'deadline', problem: `That is ${days} days away. Keep the dream, and set its 12-month slice as the aim.`, example: 'the value you want to reach in 12 months, by a date within a year' });
+      return { ok: true, fields: { ...f, kind, title, metric: f.metric ? normWhat(f.metric) : undefined }, changes: [] };
+    },
+    questions: () => ({ countable: askFrom(rules, 'aim.countable') }),
+    jevSettles: (a, th) => sure(a, ['countable'], th) && a.countable.answer === true,
+    apply: f => ({ fields: f, changes: [] }),
+  };
+}
+
+// ---------- the whole path ----------
+
+export interface PathInput {
+  tracks?: { id?: string; title: string; reach: string }[];
+  stages: {
+    id?: string; track?: string; title: string; kind?: 'count' | 'steps'; metric?: string; target?: number; due?: string;
+    steps?: { id?: string; title: string }[];
+  }[];
+}
+/** The new path, and which steps have new words for the gate to judge. */
+export interface PathDraft { input: PathInput; path?: Path; judge?: string[] }
+
+export function pathSpec(rules: RuleBook, opts: { old: Path; aim: V4Aim | null; now: string }): Spec<PathDraft> {
+  const s = rules.settings;
+  return {
+    kind: 'path', tool: 'set_path', saveUnjudged: true,
+    task: 'Check the path against the method (rules method.preconditions, method.hard_first, path.*, step.*, stage.hard_first). Answer for each step whether it is concrete and whether it is the hard part. If the first open step of a stage is preparation that does not block the hard step, ask for the hard step to come first (needs_changes on that stage\'s steps).',
+    describe: f => ({ tracks: f.path!.tracks, stages: f.path!.stages.filter(st => isOpen(st.status)).map(st => ({ id: st.id, track: st.track, title: st.title, kind: st.kind, metric: st.metric, target: st.target, due: st.due, steps: f.path!.steps.filter(x => x.stage === st.id && isOpen(x.status)).map(x => ({ id: x.id, title: x.title })) })) }),
+    code(f) {
+      rules.rule('path.shape'); rules.rule('path.nothing_ends_silently');
+      if (!opts.aim) return { ok: false, rules: ['method.one_aim'], reply: refused('There is no aim yet: a path leads to an aim.', { code: 'no_aim', belongs: 'set_aim first' }) };
+      const inp = f.input;
+      const old = opts.old;
+      const tracksIn = inp.tracks ?? [];
+      if (tracksIn.length > s.max_tracks) return one(['path.shape'], { field: 'tracks', problem: `At most ${s.max_tracks} tracks: different ways to the same aim.`, example: 'keep the 2 or 3 ways the person really works on' });
+      const tracks: Track[] = [];
+      for (const [i, t] of tracksIn.entries()) {
+        const title = normWhat(t.title ?? ''), reach = normWhat(t.reach ?? '');
+        if (title.length < 2) return one(['path.shape'], { field: `tracks[${i}].title`, problem: 'Name the track.', example: 'AimYear yearly plans' });
+        if (reach.length < 5) return one(['path.shape'], { field: `tracks[${i}].reach`, problem: 'Say how this track alone would reach the aim.', example: 'about 24 yearly plans sold in December' });
+        if (t.id && !old.tracks.some(x => x.id === t.id)) return one(['path.shape'], { field: `tracks[${i}].id`, problem: 'Unknown track id; leave it out for a new track.', example: old.tracks[0]?.id ?? '' });
+        tracks.push({ id: t.id ?? newId(), title, reach });
+      }
+      const trackOf = (ref: string | undefined, i: number): string | null | Request => {
+        if (!tracks.length) return ref ? { field: `stages[${i}].track`, problem: 'There are no tracks; leave track out.', example: '' } : null;
+        if (!ref) return { field: `stages[${i}].track`, problem: 'Say which track this stage is on (its id or title).', example: tracks[0].title };
+        const t = tracks.find(x => x.id === ref || x.title.toLowerCase() === ref.trim().toLowerCase());
+        return t ? t.id : { field: `stages[${i}].track`, problem: `No track "${ref}" in this path.`, example: tracks.map(x => x.title).join(' / ') };
+      };
+      const stages: Stage[] = [], steps: Step[] = [], judge: string[] = [];
+      const seenStages = new Set<string>(), seenSteps = new Set<string>();
+      for (const [i, st] of inp.stages.entries()) {
+        const title = normWhat(st.title ?? '');
+        if (title.length < 4) return one(['path.shape'], { field: `stages[${i}].title`, problem: 'Name the stage by what will be true when it is done.', example: '20 conversations with possible buyers' });
+        const tr = trackOf(st.track, i);
+        if (tr && typeof tr === 'object') return one(['path.shape'], tr);
+        const prev = st.id ? old.stages.find(x => x.id === st.id) : undefined;
+        if (st.id && !prev) return one(['path.shape'], { field: `stages[${i}].id`, problem: 'Unknown stage id; leave it out for a new stage.', example: '' });
+        if (st.id && seenStages.has(st.id)) return one(['path.shape'], { field: `stages[${i}].id`, problem: 'This stage is listed twice.', example: '' });
+        if (st.id) seenStages.add(st.id);
+        const kind = st.kind ?? (st.metric || st.target !== undefined ? 'count' : 'steps');
+        if (kind === 'count' && (!st.metric || st.target === undefined || !Number.isFinite(st.target))) return one(['path.shape'], { field: `stages[${i}]`, problem: 'A countable stage has a metric and a target.', example: '{"metric": "conversations", "target": 20}' });
+        if (st.due !== undefined) {
+          if (!isValidDate(st.due)) return one(['path.shape'], { field: `stages[${i}].due`, problem: 'due is YYYY-MM-DD.', example: opts.aim.deadline });
+          if (st.due > opts.aim.deadline) return one(['path.shape'], { field: `stages[${i}].due`, problem: 'A stage is due by the aim\'s deadline at the latest.', example: opts.aim.deadline });
+        }
+        const id = st.id ?? newId();
+        const stage: Stage = {
+          id, track: tr as string | null, title, kind, metric: kind === 'count' ? normWhat(st.metric!) : null, target: kind === 'count' ? st.target! : null,
+          value: prev?.value ?? null, due: st.due ?? prev?.due ?? null, status: prev?.status ?? 'todo',
+          done_note: prev?.done_note ?? null, stop_reason: prev?.stop_reason ?? null, ended_at: prev?.ended_at ?? null,
+        };
+        stages.push(stage);
+        if ((st.steps?.length ?? 0) > s.max_steps_per_stage) return one(['path.shape'], { field: `stages[${i}].steps`, problem: `At most ${s.max_steps_per_stage} steps per stage; write steps for the current stage first.`, example: 'the next 3 to 7 steps' });
+        for (const [j, sp] of (st.steps ?? []).entries()) {
+          const stitle = normWhat(sp.title ?? '');
+          if (stitle.length < 4) return one(['path.shape'], { field: `stages[${i}].steps[${j}].title`, problem: 'Name the action.', example: 'email 10 people from the waitlist' });
+          const p = sp.id ? old.steps.find(x => x.id === sp.id) : undefined;
+          if (sp.id && !p) return one(['path.shape'], { field: `stages[${i}].steps[${j}].id`, problem: 'Unknown step id; leave it out for a new step.', example: '' });
+          if (sp.id && seenSteps.has(sp.id)) return one(['path.shape'], { field: `stages[${i}].steps[${j}].id`, problem: 'This step is listed twice.', example: '' });
+          if (sp.id) seenSteps.add(sp.id);
+          const sid = sp.id ?? newId();
+          const changed = !p || p.title !== stitle;
+          steps.push({ id: sid, stage: id, title: stitle, status: p?.status ?? 'todo', hard: changed ? null : p!.hard, done_note: p?.done_note ?? null, stop_reason: p?.stop_reason ?? null, replaced_by: p?.replaced_by ?? null, ended_at: p?.ended_at ?? null });
+          if (changed && isOpen(p?.status ?? 'todo')) judge.push(sid);
+        }
+      }
+      // Nothing ends silently: an open stage or step that is left out must be stopped first.
+      const droppedStage = old.stages.find(x => isOpen(x.status) && !seenStages.has(x.id));
+      if (droppedStage) return one(['path.nothing_ends_silently'], { field: 'stages', problem: `The open stage "${droppedStage.title}" is missing. Stop it first (edit_stage with a stop_reason) or keep it.`, example: `{"id": "${droppedStage.id}", ...}` });
+      const droppedStep = old.steps.find(x => isOpen(x.status) && !seenSteps.has(x.id));
+      if (droppedStep) return one(['path.nothing_ends_silently'], { field: 'steps', problem: `The open step "${droppedStep.title}" is missing. Stop it first (edit_step with a stop_reason) or keep it.`, example: `{"id": "${droppedStep.id}", "title": "${droppedStep.title}"}` });
+      // History stays: done and stopped stages and steps that were left out are kept.
+      for (const x of old.stages) if (!isOpen(x.status) && !seenStages.has(x.id)) stages.push(x);
+      for (const x of old.steps) if (!isOpen(x.status) && !seenSteps.has(x.id) && stages.some(st => st.id === x.stage)) steps.push(x);
+      // Shape per track: open stages, due dates in order.
+      for (const k of tracks.length ? tracks.map(t => t.id) : [null]) {
+        const open = stages.filter(x => x.track === k && isOpen(x.status));
+        if (open.length > s.max_stages_per_track) return one(['path.shape'], { field: 'stages', problem: `At most ${s.max_stages_per_track} open stages per track.`, example: 'merge or drop the later ones; they can be added when the earlier ones are done' });
+        const dues = open.map(x => x.due).filter((d): d is string => !!d);
+        if (dues.some((d, i) => i > 0 && d < dues[i - 1])) return one(['path.shape'], { field: 'stages', problem: 'Due dates go in order within a track.', example: dues.slice().sort().join(', ') });
+      }
+      if (judge.length > 60) return one(['path.shape'], { field: 'stages', problem: 'Too many new steps at once (60 at most).', example: 'write steps for the current stages first' });
+      const path: Path = { tracks, stages, steps, updated_at: opts.now };
+      return { ok: true, fields: { input: inp, path, judge }, changes: [] };
+    },
+    questions(f) {
+      const qs: Questions = {};
+      f.judge!.forEach((id, n) => {
+        const st = f.path!.steps.find(x => x.id === id)!;
+        qs[`c_${n}`] = askFrom(rules, 'step.concrete', `The step to judge: "${st.title}".`);
+        qs[`h_${n}`] = askFrom(rules, 'step.hard', `The step to judge: "${st.title}".`);
+      });
+      return qs;
+    },
+    jevSettles(a, th) {
+      if (!sure(a, Object.keys(a), th)) return false;
+      if (Object.entries(a).some(([k, v]) => k.startsWith('c_') && v.answer !== true)) return false;
+      return true;
+    },
+    apply(f, ans) {
+      const path = structuredClone(f.path!);
+      f.judge!.forEach((id, n) => {
+        const st = path.steps.find(x => x.id === id)!;
+        const h = ans[`h_${n}`];
+        st.hard = typeof h === 'boolean' ? h : null;
+      });
+      return { fields: { ...f, path }, changes: [] };
+    },
+  };
+}
+
+/** Stages whose first open step is not the hard part (rule stage.hard_first), for the warning in set_path's answer. */
+export function softStarts(p: Path): { stage: Stage; step: Step }[] {
+  const out: { stage: Stage; step: Step }[] = [];
+  for (const st of p.stages.filter(x => isOpen(x.status))) {
+    const first = p.steps.find(x => x.stage === st.id && isOpen(x.status));
+    if (first && first.hard === false && p.steps.some(x => x.stage === st.id && isOpen(x.status) && x.hard === true)) out.push({ stage: st, step: first });
+  }
+  return out;
+}
+
+// ---------- finishing, stopping or renaming a step or a stage ----------
+
+export interface ItemEdit {
+  what: 'step' | 'stage';
+  current: { title: string; status: Status };
+  title?: string;
+  status?: Status;
+  done_note?: string;
+  stop_reason?: string;
+  /** A step: the title of the new step that replaces a stopped one. */
+  replaced_by?: string;
+  /** A stage: new metric, target or due. */
+  metric?: string;
+  target?: number;
+  due?: string | null;
+  /** Filled by the gate: whether the new title / the replacing step is the hard part. */
+  title_hard?: boolean | null;
+  new_hard?: boolean | null;
+}
+
+export function itemEditSpec(rules: RuleBook, opts: { tool: 'edit_step' | 'edit_stage'; aimDeadline: string | null }): Spec<ItemEdit> {
+  const minNote = rules.settings.min_entry_chars;
+  return {
+    kind: opts.tool === 'edit_step' ? 'step_edit' : 'stage_edit', tool: opts.tool, saveUnjudged: true,
+    task: 'Check an edit of a step or a stage (rules step.done_note, step.stop_reason, step.concrete, step.hard). A done note must say what came back; a new title must be a concrete action.',
+    describe: f => ({ what: f.what, from: f.current, title: f.title, status: f.status, done_note: f.done_note, stop_reason: f.stop_reason, replaced_by: f.replaced_by }),
+    code(f) {
+      rules.rule('step.done_note'); rules.rule('step.stop_reason');
+      const changes: Change[] = [];
+      const out: ItemEdit = { ...f };
+      if (f.title !== undefined) { out.title = normWhat(f.title); if (out.title.length < 4) return one(['path.shape'], { field: 'title', problem: 'Name the action.', example: 'email 10 people from the waitlist' }); }
+      if (f.status === 'done') {
+        const note = normWhat(f.done_note ?? '');
+        if (note.length < minNote) return one(['step.done_note'], { field: 'done_note', problem: `Say what came back when the ${f.what} was done: who answered, how many, what moved.`, example: '3 replied, 1 wants a call next week' });
+        out.done_note = note;
+      } else if (f.done_note !== undefined) return one(['step.done_note'], { field: 'done_note', problem: 'A done note goes with status done.', example: '{"status": "done", "done_note": "..."}' });
+      if (f.status === 'stopped') {
+        const reason = normWhat(f.stop_reason ?? '');
+        if (reason.length < minNote) return one(['step.stop_reason'], { field: 'stop_reason', problem: `Say why the ${f.what} stops.`, example: 'nobody on the waitlist answered in 2 weeks' });
+        out.stop_reason = reason;
+      } else if (f.stop_reason !== undefined) return one(['step.stop_reason'], { field: 'stop_reason', problem: 'A stop reason goes with status stopped.', example: '{"status": "stopped", "stop_reason": "..."}' });
+      if (f.replaced_by !== undefined) {
+        if (f.what !== 'step' || f.status !== 'stopped') return one(['step.stop_reason'], { field: 'replaced_by', problem: 'replaced_by names the new step that replaces a step being stopped.', example: '{"status": "stopped", "stop_reason": "...", "replaced_by": "..."}' });
+        out.replaced_by = normWhat(f.replaced_by);
+        if (out.replaced_by.length < 4) return one(['path.shape'], { field: 'replaced_by', problem: 'Name the new step.', example: 'call 3 of them instead' });
+      }
+      if (f.due && (!isValidDate(f.due) || (opts.aimDeadline && f.due > opts.aimDeadline))) return one(['path.shape'], { field: 'due', problem: 'due is YYYY-MM-DD, by the aim\'s deadline.', example: opts.aimDeadline ?? '' });
+      return { ok: true, fields: out, changes };
+    },
+    questions(f) {
+      const qs: Questions = {};
+      if (f.title !== undefined && f.title !== f.current.title && f.what === 'step') { qs.title_concrete = askFrom(rules, 'step.concrete', `The step to judge: "${f.title}".`); qs.title_hard = askFrom(rules, 'step.hard', `The step to judge: "${f.title}".`); }
+      if (f.done_note) qs.note_concrete = askFrom(rules, 'entry.concrete', `The text to judge is what came back when "${f.current.title}" was done: "${f.done_note}".`);
+      if (f.replaced_by) { qs.new_concrete = askFrom(rules, 'step.concrete', `The step to judge: "${f.replaced_by}".`); qs.new_hard = askFrom(rules, 'step.hard', `The step to judge: "${f.replaced_by}".`); }
+      return qs;
+    },
+    jevSettles: (a, th) => sure(a, Object.keys(a), th) && ['title_concrete', 'note_concrete', 'new_concrete'].every(k => !a[k] || a[k].answer === true),
+    apply: (f, ans) => ({ fields: { ...f, title_hard: typeof ans.title_hard === 'boolean' ? ans.title_hard : null, new_hard: typeof ans.new_hard === 'boolean' ? ans.new_hard : null }, changes: [] }),
+  };
+}
+
+// ---------- progress ----------
+
+export interface ProgressDraft { target: string; value: number; date: string; note: string | null }
+
+/** record_progress (rule progress.value): code only, no question for a model. */
+export function progressSpec(rules: RuleBook, opts: { today: string; aim: V4Aim | null; path: Path }): Spec<ProgressDraft> {
+  return {
+    kind: 'progress', tool: 'record_progress', saveUnjudged: true,
+    task: 'A value of the aim or of a countable stage.', describe: f => f,
+    code(f) {
+      rules.rule('progress.value');
+      if (!opts.aim) return { ok: false, rules: ['method.one_aim'], reply: refused('There is no aim yet: progress is a value of the aim.', { code: 'no_aim', belongs: 'set_aim first' }) };
+      if (!Number.isFinite(f.value)) return one(['progress.value'], { field: 'value', problem: 'value is a number.', example: '3' });
+      if (!isValidDate(f.date)) return one(['progress.value'], { field: 'date', problem: 'date is YYYY-MM-DD.', example: opts.today });
+      if (f.date > opts.today) return one(['progress.value'], { field: 'date', problem: 'A value is recorded when it happened, not ahead.', example: opts.today });
+      if (f.target !== 'aim') {
+        const st = opts.path.stages.find(s => s.id === f.target);
+        if (!st) return one(['progress.value'], { field: 'target', problem: `No stage ${f.target}; use "aim" or a stage id from get_path.`, example: 'aim' });
+        if (st.kind !== 'count') return one(['progress.value'], { field: 'target', problem: `"${st.title}" is measured by its steps; finish them with edit_step, or record the aim's value.`, example: 'aim' });
+      } else if (opts.aim.kind === 'done' && f.value !== 0 && f.value !== 1) {
+        return one(['progress.value'], { field: 'value', problem: 'A done aim is 1 when done, 0 when not.', example: '1' });
+      }
+      const note = f.note === null ? null : normWhat(f.note).slice(0, rules.settings.max_entry_chars) || null;
+      return { ok: true, fields: { ...f, note }, changes: [] };
+    },
+    questions: () => ({}),
+    jevSettles: () => true,
+    apply: f => ({ fields: f, changes: [] }),
+  };
+}

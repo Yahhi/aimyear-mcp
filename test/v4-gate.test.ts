@@ -194,7 +194,7 @@ test('no aim yet: code settles every entry as not toward the aim, with no model 
 test('with open steps, JEV also picks the step, and the entry carries it', async () => {
   const jev = new FakeJev(id => id === 'step' ? pick('s2') : yes());
   const { svc, store } = setup({ jev });
-  store.steps = [{ id: 's1', title: 'Add the paywall', status: 'done' }, { id: 's2', title: 'Send the pilot offer to 5 companies', status: 'doing' }];
+  store.setSteps([{ id: 's1', title: 'Add the paywall', status: 'done' }, { id: 's2', title: 'Send the pilot offer to 5 companies', status: 'doing' }]);
   await svc.addEntry({ what: 'Sent the pilot offer to Prisma and Joey; Joey said yes' });
   assert.deepEqual(Object.keys(jev.calls[0].questions.step.type === 'choice' ? (jev.calls[0].questions.step as any).criteria : {}), ['s2', 'none'], 'only open steps are offered');
   assert.equal([...store.entries.values()][0].step, 's2');
@@ -203,7 +203,7 @@ test('with open steps, JEV also picks the step, and the entry carries it', async
 test('a model that names a step that is not open gets no step', async () => {
   const reviewer = new FakeReviewer({ haiku: () => modelOut({ answers: { toward_aim: 'yes', concrete: 'yes', hard: 'yes', step: 'made-up' } }) });
   const { svc, store } = setup({ reviewer });
-  store.steps = [{ id: 's2', title: 'Send the pilot offer', status: 'doing' }];
+  store.setSteps([{ id: 's2', title: 'Send the pilot offer', status: 'doing' }]);
   await svc.addEntry({ what: CONCRETE });
   assert.equal([...store.entries.values()][0].step, null);
 });

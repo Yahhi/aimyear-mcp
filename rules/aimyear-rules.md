@@ -5,6 +5,10 @@ min_session_minutes: 2
 max_entry_minutes: 960
 min_entry_chars: 8
 max_entry_chars: 600
+aim_horizon_days: 366
+max_tracks: 3
+max_stages_per_track: 6
+max_steps_per_stage: 20
 weekly_target_default: 4
 weekly_target_min: 1
 weekly_target_max: 7
@@ -94,6 +98,98 @@ adjustable: no
 
 "Did she work toward the aim today / this week" counts entries, never minutes. Minutes
 appear only where the person wants hours.
+
+## The aim
+
+### aim.fields
+level: code
+adjustable: no
+
+A count aim has a title, a metric (the one number and its unit), a value today (baseline), a
+target that differs from it, and a deadline. A done aim (a one-time result checked yes or no)
+has a title and a deadline, and no metric, baseline or target. Ask one missing thing at a
+time.
+
+### aim.horizon
+level: code
+adjustable: no
+
+The deadline is in the future and at most `aim_horizon_days` days away. A longer dream is
+fine; store its 12-month slice.
+
+### aim.countable
+level: jev
+adjustable: no
+ask: boolean
+yes: The aim names something that can be counted (a number in a unit, read somewhere) or checked yes or no at the deadline: "15 paying customers", "run 10 km under 60 minutes", "launch v2 in the stores", "pass the B2 exam".
+no: The aim is a wish or a feeling with nothing to count or check: "be healthier", "save money", "grow the business", "find someone", "be calmer".
+
+A wish is turned into an aim together, by asking what number will be different, or what will
+exist, at the deadline (rule method.one_aim).
+
+## The path
+
+### path.shape
+level: code
+adjustable: no
+
+A path has up to `max_tracks` tracks, each a different way to the same aim, each saying how it
+alone would reach the aim (`reach`). Each track has up to `max_stages_per_track` open stages,
+ordered, with due dates in order and not after the aim's deadline. A stage is countable (a
+metric and a target) or measured by its steps. A stage has up to `max_steps_per_stage` steps.
+
+### path.nothing_ends_silently
+level: code
+adjustable: no
+
+A step or a stage ends as done or as stopped, never by disappearing. Done needs a done note
+(what came back); stopped needs a reason. Replacing the path cannot drop an open step or
+stage: stop it first. Done and stopped ones stay as history.
+
+### step.concrete
+level: jev
+adjustable: threshold
+ask: boolean
+yes: The step is one concrete action that fits in a few focus blocks and ends with something checkable: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with the current CV".
+no: The step is a topic, an area or an open-ended activity with no checkable end: "do marketing", "work on the app", "think about pricing", "improve the CV".
+
+### step.hard
+level: jev
+adjustable: emphasis
+ask: boolean
+yes: Doing the step means the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
+no: The step is preparation or building: research, a profile, a CV, polishing, coding, planning.
+
+### stage.hard_first
+level: model
+adjustable: emphasis
+
+The first open step of each stage is on the hard part (rule method.hard_first). Preparation
+comes first only when it blocks the hard step, and only as much as it blocks: "apply to 2
+roles with the current CV" before "rewrite the CV".
+
+### step.done_note
+level: code
+adjustable: no
+
+A finished step or stage says what came back: who answered, how many, what number moved
+("3 replied, 1 wants a call"), in the words of rule entry.concrete. Finishing a step records it
+as a move toward the aim, unless an entry already records it.
+
+### step.stop_reason
+level: code
+adjustable: no
+
+A stopped step or stage says why ("nobody on the waitlist answered in 2 weeks"). AimYear then
+proposes what replaces it, or asks for it (rule answer.free_line: the proposal is Pro).
+
+### progress.value
+level: code
+adjustable: no
+
+A value of the aim's metric or of a countable stage, on a date that is not in the future, with
+an optional note of what moved it ("Joey paid $100"). One value per date: a second one corrects
+it. A countable stage that reaches its target is done. For a done aim, 1 marks it done.
 
 ## The record
 

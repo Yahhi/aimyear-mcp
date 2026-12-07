@@ -22,7 +22,7 @@ export interface V4Settings {
   updated_at: string;
 }
 
-/** v4/.../users/{uid}/aim/main. Written from step 2 (set_aim); step 1 reads it to judge entries. */
+/** v4/.../users/{uid}/aim/main: the one aim (set_aim). */
 export interface V4Aim {
   kind: 'count' | 'done';
   title: string;
@@ -32,10 +32,57 @@ export interface V4Aim {
   deadline: string;
   why?: string;
   area?: Area;
+  /** The latest recorded value (record_progress); a done aim: 1 once done. */
+  value?: number;
+  set_at?: string;
+  updated_at?: string;
 }
 
-/** A step of the path, as far as the classifier needs it (step 2 owns the rest). */
-export interface V4Step { id: string; title: string; stage_title?: string; status: 'todo' | 'doing' | 'done' | 'stopped' }
+export const STATUSES = ['todo', 'doing', 'done', 'stopped'] as const;
+export type Status = (typeof STATUSES)[number];
+export const isOpen = (s: Status) => s === 'todo' || s === 'doing';
+
+/** A way to reach the aim (0 to 3). */
+export interface Track { id: string; title: string; reach: string }
+/** A milestone. */
+export interface Stage {
+  id: string;
+  track: string | null;
+  title: string;
+  kind: 'count' | 'steps';
+  metric: string | null;
+  target: number | null;
+  /** The latest recorded value of a countable stage. */
+  value: number | null;
+  due: string | null;
+  status: Status;
+  done_note: string | null;
+  stop_reason: string | null;
+  /** When it ended (done or stopped), ISO. */
+  ended_at: string | null;
+}
+/** A concrete action. */
+export interface Step {
+  id: string;
+  stage: string;
+  title: string;
+  status: Status;
+  /** Judged by the gate (rule step.hard); null when nobody could judge. */
+  hard: boolean | null;
+  done_note: string | null;
+  stop_reason: string | null;
+  replaced_by: string | null;
+  ended_at: string | null;
+}
+/** v4/.../users/{uid}/path/main: the whole path in one document, so set_path replaces it at once. Order is array order. */
+export interface Path { tracks: Track[]; stages: Stage[]; steps: Step[]; updated_at: string }
+export const EMPTY_PATH = (): Path => ({ tracks: [], stages: [], steps: [], updated_at: '' });
+
+/** An open step, as the classifier needs it. */
+export interface V4Step { id: string; title: string; stage_title?: string; status: Status }
+
+/** v4/.../users/{uid}/progress/{target}_{date}: a value of the aim (target "aim") or of a countable stage. */
+export interface Progress { id: string; target: string; value: number; date: string; note: string | null; at: string }
 
 /** Who settled a judgement: a gate level, the person (through their AI), or nobody yet (every model level was unavailable). */
 export type JudgedBy = 'code' | 'jev' | 'haiku' | 'opus' | 'user' | 'none';
