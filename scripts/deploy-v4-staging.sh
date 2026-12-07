@@ -3,19 +3,36 @@
 # (which this never touches). Same image as aimyear-mcp, started with dist/v4/index.js.
 #
 # Run from the repo root (the v4 branch), signed in to gcloud as an owner of aimyear-app:
-#   AIMYEAR_TOKENS='<token>=<uid>' AIMYEAR_PRO_UIDS='<uid>' scripts/deploy-v4-staging.sh
+#   AIMYEAR_PRO_UIDS='<uid>' scripts/deploy-v4-staging.sh
+#   V4_POSTING=1 V4_EMAIL=1 scripts/deploy-v4-staging.sh     # with posting and the weekly email
 #
-# AIMYEAR_TOKENS   static tokens ("token=uid,…") for scripts and the /tick scheduler; use a new
-#                  token, not the production one. Required.
+# AIMYEAR_TOKENS   comes from the Secret Manager secret `aimyear-v4-tokens` (value
+#                  "token=uid,…": static tokens for scripts and the /tick scheduler; a new token,
+#                  not the production one). Never a plain env value. The secret must exist and be
+#                  readable by the service account before this runs (the owner creates it; see
+#                  below). Switching an existing service from the plain env var to the secret:
+#                  if gcloud says the variable "has already been set with a different type", run
+#                  once: gcloud run services update aimyear-mcp-v4 --project aimyear-app
+#                  --region europe-west1 --remove-env-vars AIMYEAR_TOKENS
+#                  --update-secrets AIMYEAR_TOKENS=aimyear-v4-tokens:latest
 # AIMYEAR_PRO_UIDS uids that are Pro by hand (the verdict, push-first, placing ideas and
-#                  replacing stopped steps are Pro). Optional; without it Pro comes from the
-#                  RevenueCat mirror in Firestore, as on the current service.
+#                  replacing stopped steps are Pro). Optional; without it Pro comes from
+#                  RevenueCat's API, then the v4 mirror (v4/main/users/{uid}/pro/main).
+# V4_POSTING=1     posting to WIP and Bluesky: AIMYEAR_SOCIAL_KEY (the secret of the same name,
+#                  as on the current service) seals the logins. Off: connect_social refuses.
+# V4_EMAIL=1       the weekly review email through SES (the same AWS role as the current service;
+#                  needs V4_POSTING=1 or AIMYEAR_UNSUBSCRIBE_KEY for the unsubscribe links). Off by
+#                  default: on staging the person would get two Sunday emails.
 #
-# Needs, once (the owner): the secret typesafe-api-key readable by the service account (done
-# 2026-12-07); after the first deploy, the run.app host in Firebase Auth's authorized domains,
-# so the OAuth consent page can sign in there.
+# Needs, once (the owner): the secrets typesafe-api-key (done 2026-12-07) and aimyear-v4-tokens
+# readable by the service account:
+#   printf '%s' '<token>=<uid>' | gcloud secrets create aimyear-v4-tokens --project aimyear-app --data-file=-
+#   gcloud secrets add-iam-policy-binding aimyear-v4-tokens --project aimyear-app \
+#     --member serviceAccount:aimyear-mcp@aimyear-app.iam.gserviceaccount.com --role roles/secretmanager.secretAccessor
+# After the first deploy, the run.app host in Firebase Auth's authorized domains, so the OAuth
+# consent page can sign in there. The /tick scheduler job for v4 (every minute, POST
+# $URL/tick/<token from aimyear-v4-tokens>) sends automatic WIP todos and weekly emails.
 set -euo pipefail
-: "${AIMYEAR_TOKENS:?set AIMYEAR_TOKENS=token=uid for the v4 service}"
 
 PROJECT=aimyear-app
 REGION=europe-west1
@@ -26,8 +43,11 @@ SA=aimyear-mcp@aimyear-app.iam.gserviceaccount.com
 ENV="AIMYEAR_PROJECT=$PROJECT,AIMYEAR_TZ=Europe/Madrid,AIMYEAR_V4_ROOT=v4/main,TYPESAFE_MODEL=jev-latest"
 ENV="$ENV,ANTHROPIC_FEDERATION_RULE_ID=fdrl_0198djrEA7bomAzumR9kS1JZ,ANTHROPIC_ORGANIZATION_ID=56f90d91-0756-4604-8e94-314f3195fd24"
 ENV="$ENV,ANTHROPIC_SERVICE_ACCOUNT_ID=svac_01VanbEzt25gH1b31N8oMmWS,ANTHROPIC_WORKSPACE_ID=wrkspc_012JqUtDCHQ6CErwifVXb6RD"
-ENV="$ENV,AIMYEAR_TOKENS=$AIMYEAR_TOKENS"
 [ -n "${AIMYEAR_PRO_UIDS:-}" ] && ENV="$ENV,AIMYEAR_PRO_UIDS=$AIMYEAR_PRO_UIDS"
+[ "${V4_EMAIL:-}" = 1 ] && ENV="$ENV,AWS_ROLE_ARN=arn:aws:iam::539247463479:role/aimyear-mcp-ses,AWS_REGION=us-east-1"
+
+SECRETS="AIMYEAR_TOKENS=aimyear-v4-tokens:latest,TYPESAFE_API_KEY=typesafe-api-key:latest,PROBLEMS_PUBLIC_KEY=PROBLEMS_PUBLIC_KEY:latest,REVENUECAT_SECRET_KEY=REVENUECAT_SECRET_KEY:latest"
+[ "${V4_POSTING:-}" = 1 ] && SECRETS="$SECRETS,AIMYEAR_SOCIAL_KEY=AIMYEAR_SOCIAL_KEY:latest"
 
 # The service's own URL is the OAuth issuer, and it is only known once the service exists:
 # take it from an earlier deploy, else deploy once and set it in a second revision.
@@ -38,7 +58,7 @@ gcloud run deploy "$SERVICE" --source . --project "$PROJECT" --region "$REGION" 
   --service-account "$SA" --allow-unauthenticated \
   --command node --args dist/v4/index.js \
   --set-env-vars "$ENV" \
-  --update-secrets "TYPESAFE_API_KEY=typesafe-api-key:latest,PROBLEMS_PUBLIC_KEY=PROBLEMS_PUBLIC_KEY:latest,REVENUECAT_SECRET_KEY=REVENUECAT_SECRET_KEY:latest" \
+  --update-secrets "$SECRETS" \
   --quiet
 
 if [ -z "$URL" ]; then

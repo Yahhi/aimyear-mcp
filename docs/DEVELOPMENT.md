@@ -347,4 +347,11 @@ logged to `v4/main/gate_log` and as `evt: gate_decision` lines. The /aim skill f
 is `skills/aim-v4/SKILL.md`, served as the `aim` prompt and `aimyear://skill/aim`.
 
 Deploy to staging (Cloud Run service `aimyear-mcp-v4`, europe-west1): `scripts/deploy-v4-staging.sh`.
-Tests: `test/v4-*.test.ts` (fakes for the store, JEV and Claude; no network).
+`AIMYEAR_TOKENS` comes from the Secret Manager secret `aimyear-v4-tokens` (value
+`token=uid,…`), never a plain env value; the script's header has the one-time commands to
+create it. `V4_POSTING=1` adds `AIMYEAR_SOCIAL_KEY` (posting), `V4_EMAIL=1` the SES role (the
+weekly email). Its `/tick/<token>` needs its own scheduler job (every minute): it drains the
+problems.dev outbox and the v4 queue `v4/main/pending` (automatic WIP todos, weekly emails).
+The cutover plan is `docs/v4-cutover.md`; the migration of one person's old data is
+`scripts/v4-migrate.ts` (dry run by default).
+Tests: `test/v4-*.test.ts` (fakes for the store, JEV, Claude, the networks, SES and speech; no network).
