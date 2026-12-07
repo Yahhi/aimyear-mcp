@@ -415,6 +415,14 @@ adjustable: no
 The weekly target is a whole number of days, from `weekly_target_min` to
 `weekly_target_max`.
 
+### settings.public_work
+level: code
+adjustable: no
+
+Nothing goes public by itself unless the person chose it: work toward the aim (`aim`) and the
+named projects in `public_work` post a WIP todo 10 minutes after the entry, unless cancelled
+(Pro, WIP connected). Hashtags are WIP project hashtags: letters, digits or _.
+
 ## Counting days toward the aim
 
 ### count.day_toward_aim

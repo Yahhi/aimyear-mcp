@@ -26,6 +26,8 @@ import { initFirestore } from '../store.js';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { V4Account } from './account.js';
 import { v4Pro } from './pro.js';
+import { firestorePending } from './pending.js';
+import { realClients, V4Posting, type PostingDeps } from './posting.js';
 import { VERSION } from '../version.js';
 import { claudeReviewerFromEnv } from './gate/claude.js';
 import { Gate } from './gate/gate.js';
@@ -39,9 +41,9 @@ import { registerV4Tools, V4_INSTRUCTIONS, V4_TOOL_NAMES } from './tools.js';
 
 export const V4_VERSION = `${VERSION}-v4.4`;
 
-export function buildV4Server(svc: V4Service | null, who = '', account: V4Account | null = null): McpServer {
+export function buildV4Server(svc: V4Service | null, who = '', account: V4Account | null = null, posting: V4Posting | null = null): McpServer {
   const server = new McpServer({ name: 'aimyear', version: V4_VERSION }, { instructions: V4_INSTRUCTIONS });
-  registerV4Tools(server, svc, who, account);
+  registerV4Tools(server, svc, who, account, posting);
   return server;
 }
 
@@ -50,7 +52,11 @@ const sameSecret = (a: string, b: string) => {
   return timingSafeEqual(h(a), h(b));
 };
 
-/** The service for one person, wired to production: Firestore, JEV, Claude, the Pro check. */
+let realPosting: PostingDeps | null = null;
+/** The network clients and the /tick queue, made once. */
+export const productionPosting = () => (realPosting ??= { clients: realClients(), pending: firestorePending(initFirestore) });
+
+/** The service for one person, wired to production: Firestore, JEV, Claude, the Pro check, the automatic WIP todo. */
 export function productionServices() {
   const rb = rules();
   const root = v4Root();
@@ -59,6 +65,7 @@ export function productionServices() {
   return (uid: string) => new V4Service({
     store: new FirestoreV4Store(uid, initFirestore(), root), gate, isPro: u => v4Pro(root).isPro(u),
     styles, stylesEnabled: stylesEnabled(), defaultTimezone: process.env.AIMYEAR_TZ,
+    onEntry: (e, st, svc) => new V4Posting(svc, productionPosting()).onEntry(e, st),
   });
 }
 
@@ -80,13 +87,16 @@ export interface V4AppOptions {
   paddleWebhook?: PaddleWebhookConfig | null;
   emailOf?: (uid: string) => Promise<string | null>;
   fetchFn?: typeof fetch;
+  /** The network clients and the queue for posting; tests pass fakes. */
+  posting?: PostingDeps;
   /** After Pro changes for someone (webhook): v4 queues their weekly review (src/v4/weekly.ts). */
   afterProChange?: (uid: string) => Promise<void>;
 }
 
 const realVerify: VerifyIdToken = t => { initFirestore(); return getAuth().verifyIdToken(t, true); };
 
-export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange }: V4AppOptions) {
+export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting }: V4AppOptions) {
+  const postingDeps = () => posting ?? productionPosting();
   const accounts = () => accountBackend ?? firestoreAccountBackend();
   const proCheck = () => pro ?? v4Pro();
   const emailFor = emailOf ?? (async (uid: string) => (await accounts().authUser(uid))?.email ?? null);
@@ -201,7 +211,8 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     }
     dropUnservedVersionHeader(req);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    const server = buildV4Server(signedIn ? svcFor(signedIn.uid) : null, signedIn?.client ?? '', signedIn ? accountFor(signedIn.uid, signedIn.clientId) : null);
+    const svc = signedIn ? svcFor(signedIn.uid) : null;
+    const server = buildV4Server(svc, signedIn?.client ?? '', signedIn ? accountFor(signedIn.uid, signedIn.clientId) : null, svc ? new V4Posting(svc, postingDeps()) : null);
     instrument(transport, req.body, ctx);
     res.on('close', () => { transport.close().catch(() => {}); server.close().catch(() => {}); });
     await server.connect(transport);

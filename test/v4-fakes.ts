@@ -4,9 +4,10 @@ import type { Answer, Decider, Decision, Questions } from '../src/v4/gate/jev.js
 import type { ModelAnswer, ModelCall, Reviewer } from '../src/v4/gate/claude.js';
 import { MemoryGateLog } from '../src/v4/gate/log.js';
 import { rules } from '../src/v4/rules.js';
-import { V4Service } from '../src/v4/service.js';
+import { V4Service, type ServiceDeps } from '../src/v4/service.js';
 import { EMPTY_TIMER, type V4Store } from '../src/v4/store.js';
-import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Step, type Timer, type V4Aim, type V4Settings, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine } from '../src/v4/types.js';
+import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Step, type Timer, type V4Aim, type V4Settings, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine, type V4AutoPost } from '../src/v4/types.js';
+import type { PostRecord, SocialAccount } from '../src/types.js';
 import { openStepsForJudging } from '../src/v4/path.js';
 import type { StyleDoc, StyleSource } from '../src/v4/styles.js';
 
@@ -20,6 +21,9 @@ export class MemoryV4Store implements V4Store {
   vault = new Map<string, VaultItem>();
   reviews = new Map<string, Verdict>();
   plans = new Map<string, DayPlan>();
+  social = new Map<string, SocialAccount>();
+  posts = new Map<string, PostRecord>();
+  autoPosts = new Map<string, V4AutoPost>();
   routines: Routine[] = [];
   timer: Timer = EMPTY_TIMER();
   week: WeekShape | null = null;
@@ -68,6 +72,15 @@ export class MemoryV4Store implements V4Store {
   async listPlans(from: string, to: string) { return [...this.plans.values()].filter(p => p.date >= from && p.date <= to).sort((a, b) => a.date.localeCompare(b.date)).map(p => structuredClone(p)); }
   async getRoutines() { return structuredClone(this.routines); }
   async saveRoutines(list: Routine[]) { this.routines = structuredClone(list); this.writes++; }
+  async listSocial() { return [...this.social.values()].map(a => structuredClone(a)); }
+  async saveSocial(a: SocialAccount) { this.social.set(a.network, structuredClone(a)); this.writes++; }
+  async deleteSocial(network: string) { this.social.delete(network); this.writes++; }
+  async getPost(id: string) { const p = this.posts.get(id); return p ? structuredClone(p) : null; }
+  async savePost(p: PostRecord) { this.posts.set(p.id, structuredClone(p)); this.writes++; }
+  async listPosts(date: string) { return [...this.posts.values()].filter(p => p.date === date).map(p => structuredClone(p)); }
+  async getAutoPost(id: string) { const a = this.autoPosts.get(id); return a ? structuredClone(a) : null; }
+  async saveAutoPost(a: V4AutoPost) { this.autoPosts.set(a.id, structuredClone(a)); this.writes++; }
+  async listAutoPosts(sinceIso: string) { return [...this.autoPosts.values()].filter(a => a.created_at >= sinceIso).sort((a, b) => b.created_at.localeCompare(a.created_at)).map(a => structuredClone(a)); }
   async getReview(id: string) { const v = this.reviews.get(id); return v ? structuredClone(v) : null; }
   async saveReview(v: Verdict) { this.reviews.set(v.id, structuredClone(v)); this.writes++; }
   async getWeekShape() { return structuredClone(this.week); }
@@ -124,7 +137,7 @@ export const AIM: V4Aim = { kind: 'count', title: '15 paying customers for AimYe
 /** 2026-12-09 is a Wednesday. */
 export const NOW = new Date('2026-12-09T15:00:00Z');
 
-export function setup(o: { jev?: Decider | null; reviewer?: Reviewer | null; aim?: V4Aim | null; now?: Date; isPro?: boolean; styles?: Record<string, StyleDoc>; stylesEnabled?: boolean } = {}) {
+export function setup(o: { jev?: Decider | null; reviewer?: Reviewer | null; aim?: V4Aim | null; now?: Date; isPro?: boolean; styles?: Record<string, StyleDoc>; stylesEnabled?: boolean; onEntry?: ServiceDeps['onEntry']; onSettings?: ServiceDeps['onSettings'] } = {}) {
   const store = new MemoryV4Store();
   store.aim = o.aim === undefined ? AIM : o.aim;
   store.settings = { timezone: 'Europe/Madrid', tracking: 'time', weekly_target: 4, style: null, updated_at: '' };
@@ -132,7 +145,7 @@ export function setup(o: { jev?: Decider | null; reviewer?: Reviewer | null; aim
   let now = o.now ?? NOW;
   const gate = new Gate({ rules: rules(), jev: o.jev ?? null, reviewer: o.reviewer ?? null, log, now: () => now, stdout: false });
   const styles: StyleSource | null = o.styles ? { get: async id => o.styles![id] ?? null } : null;
-  const svc = new V4Service({ store, gate, isPro: async () => !!o.isPro, styles, stylesEnabled: o.stylesEnabled, now: () => now });
+  const svc = new V4Service({ store, gate, isPro: async () => !!o.isPro, styles, stylesEnabled: o.stylesEnabled, now: () => now, onEntry: o.onEntry, onSettings: o.onSettings });
   return { store, log, gate, svc, setNow: (d: Date) => { now = d; } };
 }
 

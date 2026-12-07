@@ -13,8 +13,9 @@ import { V4_TOOLS } from './access.js';
 import type { V4Service } from './service.js';
 import { V4Plans } from './plan.js';
 import type { V4Account } from './account.js';
+import type { V4Posting } from './posting.js';
 import { PERIODS } from './review.js';
-import { AREAS, DAY_LEVELS, IDEA_STATUSES, TRACKINGS, VAULT_KINDS, VAULT_SOURCES, WEEKDAYS } from './types.js';
+import { NETWORKS, AREAS, DAY_LEVELS, IDEA_STATUSES, TRACKINGS, VAULT_KINDS, VAULT_SOURCES, WEEKDAYS } from './types.js';
 
 /** The /aim skill for the v4 tools (skills/aim-v4/SKILL.md; it replaces skills/aim at cutover). */
 export const V4_SKILL = readFileSync(fileURLToPath(new URL('../../skills/aim-v4/SKILL.md', import.meta.url)), 'utf8');
@@ -25,6 +26,10 @@ export const V4_INSTRUCTIONS = `AimYear keeps one person's big aim for the year 
 Call get_brief first, at the start of every chat, before anything else, and say its speak line: the aim and its number, the verdict and what to push first (push the step it names before anything else), the next step of each current stage, what runs, today's entries, and the days toward the aim this week against the weekly target (the number AimYear leads with, not a streak).\n\nThe aim and the path: one big aim (set_aim; it asks one question at a time until the aim is countable and within 12 months). The path (get_path / set_path) has up to 3 tracks, each with ordered stages and concrete steps; hard first. Nothing ends silently: a step or stage ends done with a done_note (what came back) or stopped with a stop_reason (edit_step / edit_stage). record_progress records the aim's number when it moves.\n\nThe aim vault: when an idea, a person, a decision or a note about the aim comes up, remember it right away; recall finds it again (\"what did we say to Prisma?\"). Ideas that fit the current stage come back in get_brief: offer to turn one into a step.
 
 The record: an entry is one fact of work that already happened. A move (add_entry without minutes) and a session (start_work → stop_work, or add_entry with minutes) count the same; minutes never add weight. Say what changed: who, how many, what came back ("emailed 3 founders about a pilot; 1 replied"), not "worked on marketing". AimYear's reviewer judges each entry: toward the aim or not, the hard part or not. If the person disagrees, correct it with edit_entry (toward_aim, hard); the correction is kept. Start or stop the timer only when the person asks; recording past work with add_entry is always fine. A session under 2 minutes is an accidental start and is not recorded.
+
+The day: set_plan with exactly one main step toward the aim (what get_brief says to push first, or the next step of a current stage) and anything else the person likes; routines (set_routines) are added to each matching day by the server; edit_plan_item ticks an item or a routine (ticking is not the record: pass what, or add_entry).
+
+Posting progress in public (WIP, Bluesky; Pro): connect_social once; get_post_draft writes the day from the record; add_post publishes only when the person explicitly asks, with their edits. The one automatic post: work the person made public (set_settings public_work) queues a WIP todo that posts 10 minutes later unless cancelled (list_auto_posts, edit_auto_post). list_agents shows the AI apps connected to the account; delete_agent disconnects one, only when asked. A refusal with code pro_required: offer get_pro_link once.
 
 The week's shape: describe_week once, from the person's words (busy time, free blocks, meetings toward the aim); describe_day only when a day differs (lighter, fuller, none, or free blocks from your own calendar). AimYear stores busy time without titles.
 
@@ -47,6 +52,7 @@ const KINDS: Record<string, Kind> = {
   edit_entry: 'idempotent', set_settings: 'idempotent', describe_week: 'destructive', describe_day: 'idempotent',
   delete_entry: 'destructive',
   get_path: 'read', set_aim: 'idempotent', set_path: 'destructive', edit_step: 'write', edit_stage: 'write', record_progress: 'idempotent',
+  connect_social: 'idempotent', get_post_draft: 'read', add_post: 'write', list_auto_posts: 'read', edit_auto_post: 'write',
   list_agents: 'read', delete_agent: 'destructive', get_pro_link: 'read',
   set_plan: 'idempotent', edit_plan_item: 'idempotent', get_routines: 'read', set_routines: 'destructive',
   get_review: 'read', recall: 'read', remember: 'write', edit_memory: 'idempotent', forget: 'destructive',
@@ -60,7 +66,7 @@ const annotations = (name: string) => {
 const text = (x: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x) }] });
 
 /** svc is null for an anonymous caller: the tools are listed, and every call is refused. */
-export function registerV4Tools(server: McpServer, svc: V4Service | null, who = '', account: V4Account | null = null) {
+export function registerV4Tools(server: McpServer, svc: V4Service | null, who = '', account: V4Account | null = null, posting: V4Posting | null = null) {
   const t = (name: string, description: string, shape: Record<string, z.ZodTypeAny>, fn: (a: any) => Promise<unknown>) => {
     if (!V4_TOOLS[name]) throw new Error(`v4: ${name} has no entry in src/v4/access.ts`);
     server.registerTool(name, { title: titleOf(name), description, inputSchema: shape, annotations: annotations(name) }, async (args: any) => {
@@ -122,10 +128,17 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
 
   t('get_settings', 'The person\'s settings: timezone, tracking (time, moves or quiet) and weekly target.', {}, () => s.getSettings());
 
-  t('set_settings', 'Change settings. tracking: time (sessions with minutes, plus moves), moves (no timer, no minutes stored) or quiet (the record is kept, but nothing is said in minutes or percentages). weekly_target: days a week toward the aim, 1 to 7.' + REVIEWED, {
+  t('set_settings', 'Change settings (only what is sent). tracking: time (sessions with minutes, plus moves), moves (no timer, no minutes stored) or quiet (the record is kept, but nothing is said in minutes or percentages). weekly_target: days a week toward the aim, 1 to 7.' + REVIEWED, {
     timezone: z.string().max(64).optional().describe('IANA name, e.g. Europe/Madrid'),
     tracking: z.enum(TRACKINGS).optional(),
     weekly_target: z.number().int().optional(),
+    weekly_review_email: z.boolean().optional().describe('the weekly review by email on Sunday evening (Pro); default on'),
+    post_to: z.array(z.enum(NETWORKS)).optional().describe('where add_post posts by default; default every connected network'),
+    public_work: z.object({
+      aim: z.boolean().describe('work toward the aim posts a WIP todo by itself, 10 minutes later unless cancelled'),
+      aim_hashtag: z.string().max(41).nullable().optional().describe('the WIP project hashtag for aim work'),
+      projects: z.array(z.object({ name: z.string().max(80), hashtag: z.string().max(41).nullable().optional() })).max(10).describe('other projects whose finished work posts the same way (entries name them in project)'),
+    }).optional().describe('which finished work goes public on WIP by itself (Pro, WIP connected); replaces the earlier choice'),
   }, a => s.setSettings(a));
 
   // ---- the aim and the path (step 2) ----
@@ -229,6 +242,21 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
   t('list_agents', 'The AI apps connected to this AimYear account (Claude, ChatGPT, the AimYear app and others), when each connected and was last active, and which one is this. Changes nothing.', {}, () => acc().listAgents());
   t('delete_agent', 'Disconnect one AI app from the account (client_id from list_agents), only when the person asks. It can no longer read or change their AimYear until it connects again.', { client_id: z.string().min(1).max(200) }, a => acc().deleteAgent(a.client_id));
   t('get_pro_link', 'A link where the person buys AimYear Pro on the web, yearly or monthly, without the app. Use it when they ask how to get Pro, or after an answer said pro_required. The link is for this account only and works for an hour. With Pro already, it says so and gives no link. Changes nothing.', {}, () => acc().getProLink());
+
+  // ---- posting progress in public (Pro) ----
+  const post = () => { if (!posting) throw new Error('no posting service'); return posting; };
+  t('connect_social', 'Connect WIP (wip.co) or Bluesky so AimYear can post progress there (Pro), or disconnect one (remove: true). WIP: api_key from wip.co settings. Bluesky: handle and an app password (Settings, Privacy and security, App passwords), never the account password. The login is checked, stored encrypted and never shown again; if the person pastes a key into the chat, use it once and do not repeat it.', {
+    network: z.enum(NETWORKS), api_key: z.string().max(300).optional(), handle: z.string().max(253).optional(), app_password: z.string().max(40).optional(), remove: z.boolean().optional(),
+  }, a => post().connect(a));
+  t('get_post_draft', 'The day\'s progress post (today by default, or one of the last 7 days), written from the record only: Bluesky gets one post, WIP one todo per project (aim work and the public projects). Show it to the person; post it with add_post only when they ask, with their edits (Pro). Changes nothing.', { date: date.optional() }, a => post().draft(a));
+  t('add_post', 'Publish the day\'s progress, only when the person explicitly asks, with their edits: text for Bluesky (300 characters), wip for WIP todos (key from get_post_draft, 500 characters each). Without them, the draft is posted. networks default to settings post_to, else every connected one. One post per day, network and project: asking again never posts twice (Pro).', {
+    date: date.optional(), networks: z.array(z.enum(NETWORKS)).optional(), text: z.string().max(2000).optional(),
+    wip: z.array(z.object({ key: z.string().max(120).optional(), text: z.string().max(2000) })).max(5).optional(),
+  }, a => post().post(a));
+  t('list_auto_posts', 'The automatic WIP todos of the last 7 days: queued ones (each posts 10 minutes after the work, unless cancelled), posted, cancelled and failed. Work the person made public (set_settings public_work) queues them. Changes nothing.', {}, () => post().listAuto());
+  t('edit_auto_post', 'One automatic WIP todo (id from list_auto_posts or the answer that queued it): cancel: true stops a queued one; text posts it at once in the person\'s words (also a failed one).', {
+    id: z.string().min(1).max(64), cancel: z.boolean().optional(), text: z.string().max(2000).optional(),
+  }, a => post().editAuto(a));
 
   t('get_review', 'A day, a week (default) or a month: the facts (days toward the aim against the weekly target, entries toward the aim, how many on the hard part, steps done and stopped, stages and their values, how the number moved), then the verdict: on_track, behind (with the step that would move the number most) or not_working (this way has had weeks of effort and no outcome: an alternative from the vault, or the question to ask), and what to push first. The facts are free; the verdict and push_first are Pro.', {
     period: z.enum(PERIODS).optional(), date: date.optional().describe('a date in the period; default today'),

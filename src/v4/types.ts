@@ -205,3 +205,17 @@ export interface RoutineTick { level: 'full' | 'minimum'; count: number; at: str
 export interface DayPlan { date: string; items: PlanItem[]; ticks: Record<string, RoutineTick>; updated_at: string }
 /** v4/.../users/{uid}/routines/main: the routines, replaced together. */
 export interface Routine { id: string; title: string; minimum: string | null; days: number[]; per_week: number | null; area: Area | null; toward_aim: boolean | null }
+
+/**
+ * {root}/users/{uid}/auto_posts/{id}: one automatic WIP todo about finished public work
+ * (docs/public-posting.md, "Work posts to WIP, automatic with undo"). queued until post_at
+ * (10 minutes after the entry), then posting (claimed) and posted or failed; cancelled by the
+ * person. Work on the same project within 2 hours joins a queued todo.
+ */
+export interface V4AutoPost {
+  id: string; key: string; project: string | null; hashtag: string | null;
+  parts: string[]; text: string; entries: string[];
+  status: 'queued' | 'posting' | 'posted' | 'cancelled' | 'failed';
+  post_at: string; attempts: number; post_id: string | null; url: string | null; error: string | null;
+  created_at: string; updated_at: string;
+}

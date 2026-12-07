@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { addDays, atLocal, isValidDate, isoWeekday, localDate, weekStart } from '../dates.js';
 import { done, needsChanges, refused, saved, type Change, type Reply } from './envelope.js';
 import { Gate, type GateContext } from './gate/gate.js';
-import { correctionSpec, entrySpec, normWhat, settingsSpec, shapeSpec, startSpec, type EntryDraft, type ShapeDraft } from './gate/specs.js';
+import { correctionSpec, entrySpec, normWhat, settingsSpec, shapeSpec, startSpec, type EntryDraft, type SettingsDraft, type ShapeDraft } from './gate/specs.js';
 import { aimSpec, itemEditSpec, memorySpec, pathSpec, progressSpec, softStarts, type AimDraft, type ItemEdit, type PathDraft, type PathInput } from './gate/specs-path.js';
 import { aimPace, currentStages, nextStepOf, pathView } from './path.js';
 import { weekFacts, weekSentence } from './days.js';
@@ -27,7 +27,21 @@ export interface ServiceDeps {
   stylesEnabled?: boolean;
   now?: () => Date;
   defaultTimezone?: string;
+  /** After an entry is saved (add_entry, stop_work): the automatic WIP todo (src/v4/posting.ts). Its answer joins the reply. */
+  onEntry?: (e: Entry, s: V4Settings, svc: V4Service) => Promise<{ speak: string; data: Record<string, unknown> } | null>;
+  /** After settings change: the weekly review email is queued or dropped (src/v4/weekly.ts). */
+  onSettings?: (s: V4Settings, svc: V4Service) => Promise<void>;
 }
+
+/** Settings as tools show them (the style stays out: not exposed to the person's AI). */
+export function settingsView(s: V4Settings) {
+  return { timezone: s.timezone, tracking: s.tracking, weekly_target: s.weekly_target, weekly_review_email: s.weekly_review_email ?? true, post_to: s.post_to ?? null, public_work: s.public_work ?? { aim: false, aim_hashtag: null, projects: [] } };
+}
+const publicWords = (s: V4Settings) => {
+  const pw = s.public_work;
+  const what = [pw?.aim ? 'work toward the aim' : '', ...(pw?.projects ?? []).map(p => `"${p.name}"`)].filter(Boolean);
+  return what.length ? ` Public on WIP: ${what.join(', ')}.` : '';
+};
 
 /** An entry as tools show it. */
 export function view(e: Entry, quiet: boolean) {
@@ -58,7 +72,7 @@ export class V4Service {
 
   /** What the step-5 modules (plans, posting) share with the service: the store, the gate, the clock, the gate context. */
   kit() {
-    return { store: this.store, gate: this.gate, now: this.now, isPro: this.deps.isPro, context: () => this.context(), settings: () => this.settings() };
+    return { store: this.store, gate: this.gate, now: this.now, isPro: this.deps.isPro, context: () => this.context(), settings: () => this.settings(), week: (s: V4Settings, today: string) => this.weekLine(s, today) };
   }
 
   async settings(): Promise<V4Settings> {
@@ -106,10 +120,17 @@ export class V4Service {
     if (r.fields.minutes === null) r.fields.ended_at = null;
     const entry = this.entryFrom(randomUUID().slice(0, 12), r.fields, r.judged_by, r.judged_by === 'code' && !ctx.aim ? 'No aim set yet, so nothing counts toward it.' : r.rationale);
     await this.store.saveEntry(entry);
+    const after = await this.afterEntry(entry, ctx.settings);
     const w = await this.weekLine(ctx.settings, ctx.today);
     const quiet = ctx.settings.tracking !== 'time';
-    return saved(`Recorded ${entry.minutes === null ? 'a move' : 'a session'} for ${entry.date}: "${entry.what}", ${judgedWords(entry)}. ${weekSentence(w)}`, r.changes,
-      { entry: view(entry, quiet), week: w, ...(quiet ? { quiet_numbers: true } : {}) }, r.reviewed_by);
+    return saved(`Recorded ${entry.minutes === null ? 'a move' : 'a session'} for ${entry.date}: "${entry.what}", ${judgedWords(entry)}. ${weekSentence(w)}${after ? ` ${after.speak}` : ''}`, r.changes,
+      { entry: view(entry, quiet), week: w, ...(after?.data ?? {}), ...(quiet ? { quiet_numbers: true } : {}) }, r.reviewed_by);
+  }
+
+  /** The after-entry hook never fails the write it follows. */
+  private async afterEntry(e: Entry, s: V4Settings) {
+    if (!this.deps.onEntry) return null;
+    try { return await this.deps.onEntry(e, s, this); } catch (err) { console.error('[v4 entry] after-save failed', (err as Error).message); return null; }
   }
 
   /** Entries of the local day an ISO time falls on, read lazily by the duplicate check. */
@@ -239,10 +260,11 @@ export class V4Service {
     const entry = this.entryFrom(s.id, r.fields, r.judged_by, r.judged_by === 'code' && !ctx.aim ? 'No aim set yet, so nothing counts toward it.' : r.rationale);
     const stopped = await this.store.stopSession(s.id, entry, nowIso);
     if (!stopped) return done(`"${s.what}" was already stopped.`, { stopped: s.id });
+    const after = await this.afterEntry(entry, ctx.settings);
     const w = await this.weekLine(ctx.settings, ctx.today);
     const quiet = ctx.settings.tracking !== 'time';
     const len = quiet || entry.minutes === null ? '' : ` (${entry.minutes} min)`;
-    return saved(`Stopped and recorded${len}: "${entry.what}", ${judgedWords(entry)}. ${weekSentence(w)}`, r.changes, { entry: view(entry, quiet), week: w, ...(quiet ? { quiet_numbers: true } : {}) }, r.reviewed_by);
+    return saved(`Stopped and recorded${len}: "${entry.what}", ${judgedWords(entry)}. ${weekSentence(w)}${after ? ` ${after.speak}` : ''}`, r.changes, { entry: view(entry, quiet), week: w, ...(after?.data ?? {}), ...(quiet ? { quiet_numbers: true } : {}) }, r.reviewed_by);
   }
 
   // ---------- the week's shape ----------
@@ -280,16 +302,17 @@ export class V4Service {
 
   async getSettings(): Promise<Reply> {
     const s = await this.settings();
-    return done(`Timezone ${s.timezone}, tracking ${s.tracking}, weekly target ${s.weekly_target} days.`, { settings: { timezone: s.timezone, tracking: s.tracking, weekly_target: s.weekly_target } });
+    return done(`Timezone ${s.timezone}, tracking ${s.tracking}, weekly target ${s.weekly_target} days.${publicWords(s)}`, { settings: settingsView(s) });
   }
 
-  async setSettings(a: { timezone?: string; tracking?: Tracking; weekly_target?: number }): Promise<Reply> {
+  async setSettings(a: SettingsDraft): Promise<Reply> {
     const ctx = await this.context();
     const r = await this.gate.review(settingsSpec(this.rules), a, ctx);
     if (!r.ok) return r.reply;
     const next: V4Settings = { ...ctx.settings, ...Object.fromEntries(Object.entries(r.fields).filter(([, v]) => v !== undefined)), updated_at: this.now().toISOString() };
     await this.store.saveSettings(next);
-    return saved(`Saved: timezone ${next.timezone}, tracking ${next.tracking}, weekly target ${next.weekly_target} days.`, r.changes, { settings: { timezone: next.timezone, tracking: next.tracking, weekly_target: next.weekly_target } }, r.reviewed_by);
+    await this.deps.onSettings?.(next, this).catch(e => console.error('[set_settings] after-save failed', (e as Error).message));
+    return saved(`Saved: timezone ${next.timezone}, tracking ${next.tracking}, weekly target ${next.weekly_target} days.${publicWords(next)}`, r.changes, { settings: settingsView(next) }, r.reviewed_by);
   }
 
   // ---------- the aim and the path (step 2) ----------

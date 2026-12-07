@@ -15,6 +15,11 @@
  *   {root}/users/{uid}/timer/main        Timer
  *   {root}/users/{uid}/plans/{date}      DayPlan
  *   {root}/users/{uid}/routines/main     { list: Routine[] }
+ *   {root}/users/{uid}/social/{network}  SocialAccount (sealed login)
+ *   {root}/users/{uid}/posts/{id}        PostRecord
+ *   {root}/users/{uid}/auto_posts/{id}   V4AutoPost
+ *   {root}/users/{uid}/pro/main          ProStatus (src/v4/pro.ts)
+ *   {root}/pending/{id}                  Pending (src/v4/pending.ts), for /tick
  *   {root}/users/{uid}/reviews/{id}      Verdict: the day's (id = date) and the week's (week-<monday>)
  *   {root}/users/{uid}/shape/week        WeekShape
  *   {root}/users/{uid}/day_shapes/{date} DayShape
@@ -23,7 +28,8 @@
  */
 import type { Firestore } from 'firebase-admin/firestore';
 import type { StyleSource, StyleDoc } from './styles.js';
-import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Timer, type V4Aim, type V4Settings, type V4Step, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine } from './types.js';
+import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Timer, type V4Aim, type V4Settings, type V4Step, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine, type V4AutoPost } from './types.js';
+import type { PostRecord, SocialAccount } from '../types.js';
 import { openStepsForJudging } from './path.js';
 
 export const v4Root = (env: NodeJS.ProcessEnv = process.env) => (env.AIMYEAR_V4_ROOT ?? 'v4/main').replace(/^\/+|\/+$/g, '');
@@ -61,6 +67,15 @@ export interface V4Store {
   listPlans(from: string, to: string): Promise<DayPlan[]>;
   getRoutines(): Promise<Routine[]>;
   saveRoutines(list: Routine[]): Promise<void>;
+  listSocial(): Promise<SocialAccount[]>;
+  saveSocial(a: SocialAccount): Promise<void>;
+  deleteSocial(network: string): Promise<void>;
+  getPost(id: string): Promise<PostRecord | null>;
+  savePost(p: PostRecord): Promise<void>;
+  listPosts(date: string): Promise<PostRecord[]>;
+  getAutoPost(id: string): Promise<V4AutoPost | null>;
+  saveAutoPost(a: V4AutoPost): Promise<void>;
+  listAutoPosts(sinceIso: string): Promise<V4AutoPost[]>;
   getReview(id: string): Promise<Verdict | null>;
   saveReview(v: Verdict): Promise<void>;
   getWeekShape(): Promise<WeekShape | null>;
@@ -134,6 +149,18 @@ export class FirestoreV4Store implements V4Store {
   }
   async getRoutines() { return (((await this.one<{ list: Routine[] }>('routines', 'main').get()).data())?.list ?? []); }
   async saveRoutines(list: Routine[]) { await this.one('routines', 'main').set(plain({ list })); }
+  async listSocial() { return (await this.user().collection('social').get()).docs.map(d => d.data() as SocialAccount); }
+  async saveSocial(a: SocialAccount) { await this.one('social', a.network).set(plain(a)); }
+  async deleteSocial(network: string) { await this.one('social', network).delete(); }
+  async getPost(id: string) { return ((await this.one<PostRecord>('posts', id).get()).data() ?? null); }
+  async savePost(p: PostRecord) { await this.one('posts', p.id).set(plain(p)); }
+  async listPosts(date: string) { return (await this.user().collection('posts').where('date', '==', date).get()).docs.map(d => d.data() as PostRecord); }
+  async getAutoPost(id: string) { return ((await this.one<V4AutoPost>('auto_posts', id).get()).data() ?? null); }
+  async saveAutoPost(a: V4AutoPost) { await this.one('auto_posts', a.id).set(plain(a)); }
+  async listAutoPosts(sinceIso: string) {
+    const snap = await this.user().collection('auto_posts').where('created_at', '>=', sinceIso).get();
+    return snap.docs.map(d => d.data() as V4AutoPost).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
   async getReview(id: string) { return ((await this.one<Verdict>('reviews', id).get()).data() ?? null); }
   async saveReview(v: Verdict) { await this.one('reviews', v.id).set(plain(v)); }
   async getWeekShape() { return ((await this.one<WeekShape>('shape', 'week').get()).data() ?? null); }

@@ -6,7 +6,7 @@
 import { localDate } from '../../dates.js';
 import { needsChanges, refused, type Change } from '../envelope.js';
 import type { RuleBook } from '../rules.js';
-import { WEEKDAYS, type Area, type DayLevel, type Entry, type ShapeBlock, type Tracking, type Weekday } from '../types.js';
+import { WEEKDAYS, type Area, type DayLevel, type Entry, type ShapeBlock, type Tracking, type Weekday, type Network, type PublicWork } from '../types.js';
 import { askFrom, sure, type Spec } from './gate.js';
 import type { Questions } from './jev.js';
 
@@ -195,7 +195,7 @@ export function shapeSpec(rules: RuleBook, opts: { tool: string }): Spec<ShapeDr
 
 // ---------- settings ----------
 
-export interface SettingsDraft { timezone?: string; tracking?: Tracking; weekly_target?: number }
+export interface SettingsDraft { timezone?: string; tracking?: Tracking; weekly_target?: number; weekly_review_email?: boolean; post_to?: Network[]; public_work?: PublicWork }
 
 export function settingsSpec(rules: RuleBook): Spec<SettingsDraft> {
   const s = rules.settings;
@@ -211,6 +211,30 @@ export function settingsSpec(rules: RuleBook): Spec<SettingsDraft> {
       if (f.weekly_target !== undefined) {
         rules.rule('settings.weekly_target');
         if (!Number.isInteger(f.weekly_target) || f.weekly_target < s.weekly_target_min || f.weekly_target > s.weekly_target_max) return { ok: false, rules: ['settings.weekly_target'], reply: needsChanges([{ field: 'weekly_target', problem: `A whole number of days, ${s.weekly_target_min} to ${s.weekly_target_max}.`, example: String(s.weekly_target_default) }]) };
+      }
+      if (f.public_work !== undefined) {
+        const pw = f.public_work;
+        const tag = /^[A-Za-z0-9_]{1,40}$/;
+        const bad = (field: string, problem: string, example: string) => ({ ok: false as const, rules: ['settings.public_work'], reply: needsChanges([{ field, problem, example }]) });
+        if (pw.projects.length > 10) return bad('public_work.projects', 'At most 10 public projects.', '');
+        if (pw.aim_hashtag && !tag.test(pw.aim_hashtag.replace(/^#/, ''))) return bad('public_work.aim_hashtag', 'A WIP hashtag is letters, digits or _, without spaces.', 'aimyear');
+        for (const [i, p] of pw.projects.entries()) {
+          if (!p.name?.trim()) return bad(`public_work.projects[${i}].name`, 'Name the project as entries name it.', 'AimYear');
+          if (p.hashtag && !tag.test(p.hashtag.replace(/^#/, ''))) return bad(`public_work.projects[${i}].hashtag`, 'A WIP hashtag is letters, digits or _, without spaces.', 'aimyear');
+        }
+        f = { ...f, public_work: { aim: !!pw.aim, aim_hashtag: pw.aim_hashtag ? pw.aim_hashtag.replace(/^#/, '') : null, projects: pw.projects.map(p => ({ name: p.name.trim(), hashtag: p.hashtag ? p.hashtag.replace(/^#/, '') : null })) } };
+      }
+      if (f.public_work !== undefined) {
+        const pw = f.public_work;
+        const tag = /^[A-Za-z0-9_]{1,40}$/;
+        const bad = (field: string, problem: string, example: string) => ({ ok: false as const, rules: ['settings.public_work'], reply: needsChanges([{ field, problem, example }]) });
+        if (pw.projects.length > 10) return bad('public_work.projects', 'At most 10 public projects.', '');
+        if (pw.aim_hashtag && !tag.test(pw.aim_hashtag.replace(/^#/, ''))) return bad('public_work.aim_hashtag', 'A WIP hashtag is letters, digits or _, without spaces.', 'aimyear');
+        for (const [i, p] of pw.projects.entries()) {
+          if (!p.name?.trim()) return bad(`public_work.projects[${i}].name`, 'Name the project as entries name it.', 'AimYear');
+          if (p.hashtag && !tag.test(p.hashtag.replace(/^#/, ''))) return bad(`public_work.projects[${i}].hashtag`, 'A WIP hashtag is letters, digits or _, without spaces.', 'aimyear');
+        }
+        f = { ...f, public_work: { aim: !!pw.aim, aim_hashtag: pw.aim_hashtag ? pw.aim_hashtag.replace(/^#/, '') : null, projects: pw.projects.map(p => ({ name: p.name.trim(), hashtag: p.hashtag ? p.hashtag.replace(/^#/, '') : null })) } };
       }
       return { ok: true, fields: f, changes: [] };
     },
