@@ -1,3 +1,4 @@
+import type { DevicePatch, V4Device } from '../src/v4/push.js';
 /** In-memory stand-ins for the v4 tests: the store, JEV and the Claude reviewer. No network, no Firestore. */
 import { Gate } from '../src/v4/gate/gate.js';
 import type { Answer, Decider, Decision, Questions } from '../src/v4/gate/jev.js';
@@ -30,6 +31,12 @@ export class MemoryV4Store implements V4Store {
   week: WeekShape | null = null;
   days = new Map<string, DayShape>();
   onboardingAiUsed = 0;
+  devices = new Map<string, V4Device>();
+  nudgeDate: string | null = null;
+  async listDevices() { return [...this.devices.values()].map(d => structuredClone(d)); }
+  async saveDevice(d: DevicePatch) { this.devices.set(d.id, { ...(this.devices.get(d.id) ?? {}), ...structuredClone(d) } as V4Device); }
+  async deleteDevice(id: string) { this.devices.delete(id); }
+  async takeNudge(date: string) { if (this.nudgeDate === date) return false; this.nudgeDate = date; return true; }
   writes = 0;
   async takeOnboardingAi(limit: number) {
     if (this.onboardingAiUsed >= limit) return { taken: false, used: this.onboardingAiUsed };
@@ -145,7 +152,7 @@ export const AIM: V4Aim = { kind: 'count', title: '15 paying customers for AimYe
 /** 2026-12-09 is a Wednesday. */
 export const NOW = new Date('2026-12-09T15:00:00Z');
 
-export function setup(o: { jev?: Decider | null; reviewer?: Reviewer | null; aim?: V4Aim | null; now?: Date; isPro?: boolean; styles?: Record<string, StyleDoc>; stylesEnabled?: boolean; onEntry?: ServiceDeps['onEntry']; onSettings?: ServiceDeps['onSettings'] } = {}) {
+export function setup(o: { jev?: Decider | null; reviewer?: Reviewer | null; aim?: V4Aim | null; now?: Date; isPro?: boolean; styles?: Record<string, StyleDoc>; stylesEnabled?: boolean; onEntry?: ServiceDeps['onEntry']; onSettings?: ServiceDeps['onSettings']; onTimer?: ServiceDeps['onTimer'] } = {}) {
   const store = new MemoryV4Store();
   store.aim = o.aim === undefined ? AIM : o.aim;
   store.settings = { timezone: 'Europe/Madrid', tracking: 'time', weekly_target: 4, style: null, updated_at: '' };
@@ -153,7 +160,7 @@ export function setup(o: { jev?: Decider | null; reviewer?: Reviewer | null; aim
   let now = o.now ?? NOW;
   const gate = new Gate({ rules: rules(), jev: o.jev ?? null, reviewer: o.reviewer ?? null, log, now: () => now, stdout: false });
   const styles: StyleSource | null = o.styles ? { get: async id => o.styles![id] ?? null } : null;
-  const svc = new V4Service({ store, gate, isPro: async () => !!o.isPro, styles, stylesEnabled: o.stylesEnabled, now: () => now, onEntry: o.onEntry, onSettings: o.onSettings });
+  const svc = new V4Service({ store, gate, isPro: async () => !!o.isPro, styles, stylesEnabled: o.stylesEnabled, now: () => now, onEntry: o.onEntry, onSettings: o.onSettings, onTimer: o.onTimer });
   return { store, log, gate, svc, setNow: (d: Date) => { now = d; } };
 }
 

@@ -7,7 +7,8 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import { v4Root } from './store.js';
 
-export type PendingKind = 'auto_post' | 'weekly_review';
+/** auto_post, weekly_review; and the pushes (src/v4/push.ts): standup (the timer's reminders), morning, sunday_verdict. */
+export type PendingKind = 'auto_post' | 'weekly_review' | 'standup' | 'morning' | 'sunday_verdict';
 export interface Pending { id: string; uid: string; kind: PendingKind; ref: string; due_at: string }
 
 export interface PendingQueue {

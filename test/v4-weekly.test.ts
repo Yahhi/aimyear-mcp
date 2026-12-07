@@ -41,7 +41,7 @@ test('the Sunday email: the week\'s facts and the verdict, once per week, with a
   await w.svc.addEntry({ what: 'emailed 3 founders about a pilot; 1 replied' });
   w.setNow(SUNDAY_EVENING);
   await armWeeklyReview(w.svc, w.pending, await w.svc.settings(), new Date('2026-12-09T15:00:00Z'));
-  const r = await v4Tick({ pending: w.pending, serviceFor: () => w.svc, posting: { clients: {} as any, pending: w.pending }, weekly: () => w.deps }, SUNDAY_EVENING);
+  const r = await v4Tick({ pending: w.pending, serviceFor: () => w.svc, posting: { clients: {} as any, pending: w.pending }, weekly: () => w.deps, emailOn: true }, SUNDAY_EVENING);
   assert.equal(r.reviews.sent, 1);
   const m = w.mails[0];
   assert.match(m.subject, /^On track: 1 of 4 days toward "15 paying/);

@@ -26,6 +26,8 @@ import { initFirestore } from '../store.js';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { V4Account } from './account.js';
 import { deleteV4Account, firestoreV4Delete, type V4DeleteBackend } from './delete.js';
+import { armNudges, PLATFORMS, realPushSender, registerDevice, reportLive, syncTimer, unregisterDevice, type Platform, type PushDeps } from './push.js';
+import { OAuth2Client } from 'google-auth-library';
 import { v4Pro } from './pro.js';
 import { firestorePending } from './pending.js';
 import { realClients, V4Posting, type PostingDeps } from './posting.js';
@@ -63,6 +65,10 @@ let realPosting: PostingDeps | null = null;
 /** The network clients and the /tick queue, made once. */
 export const productionPosting = () => (realPosting ??= { clients: realClients(), pending: firestorePending(initFirestore) });
 
+let realPush: PushDeps | null = null;
+/** FCM and the /tick queue, for the pushes (src/v4/push.ts), made once. */
+export const productionPush = (): PushDeps => (realPush ??= { sender: realPushSender, pending: productionPosting().pending });
+
 /** The service for one person, wired to production: Firestore, JEV, Claude, the Pro check, the automatic WIP todo. */
 export function productionServices() {
   const rb = rules();
@@ -74,7 +80,8 @@ export function productionServices() {
     styles, stylesEnabled: stylesEnabled(), defaultTimezone: process.env.AIMYEAR_TZ,
     onEntry: (e, st, svc) => new V4Posting(svc, productionPosting()).onEntry(e, st),
     onSettings: async (st, svc) => { await armWeeklyReview(svc, productionPosting().pending, st, new Date()); },
-    onBrief: async (st, svc) => { await armWeeklyReview(svc, productionPosting().pending, st, new Date()); },
+    onBrief: async (st, svc) => { await armWeeklyReview(svc, productionPosting().pending, st, new Date()); await armNudges(svc, productionPosting().pending, st, new Date()); },
+    onTimer: svc => syncTimer(svc, productionPush()),
   });
 }
 
@@ -108,8 +115,33 @@ export interface V4AppOptions {
   speech?: SpeechToText | null;
   /** The v4 part of deleting an account (src/v4/delete.ts); tests pass a fake. */
   v4Delete?: V4DeleteBackend;
+  /** FCM and the queue for the pushes; tests pass a fake sender. */
+  push?: PushDeps;
+  /** Checks Cloud Scheduler's call to POST /tick; tests pass their own, production checks Google's signed token. */
+  verifyTick?: VerifyTick;
+  /** The weekly review email is sent from /tick (AIMYEAR_V4_EMAIL=1); off by default on this service. */
+  emailOn?: boolean;
   /** Reasoned answers per account in the app's onboarding without Pro (V4_ONBOARDING_AI_QUOTA, default 30; 0 turns it off). */
   onboardingQuota?: number;
+}
+
+/** True when a Bearer token on POST /tick is a Google-signed identity token of the scheduler's account. */
+export type VerifyTick = (token: string) => Promise<boolean>;
+
+/**
+ * Cloud Scheduler signs each POST /tick with a Google identity token for its own service account
+ * (AIMYEAR_TICK_INVOKER), audience <base>/tick, as on the current service (no secret in the URL).
+ */
+export function googleTickVerifier(baseUrl: URL, invoker = process.env.AIMYEAR_TICK_INVOKER?.trim()): VerifyTick {
+  const client = new OAuth2Client();
+  const audience = new URL('/tick', baseUrl).href;
+  return async token => {
+    if (!invoker || !token) return false;
+    try {
+      const p = (await client.verifyIdToken({ idToken: token, audience })).getPayload();
+      return !!p && p.email === invoker && p.email_verified === true;
+    } catch { return false; }
+  };
 }
 
 /** V4_ONBOARDING_AI_QUOTA: a whole number, 0 or more; anything else means the default, 30. */
@@ -128,8 +160,9 @@ export const inOnboarding = (req: express.Request, via: 'token' | 'firebase' | '
 
 const realVerify: VerifyIdToken = t => { initFirestore(); return getAuth().verifyIdToken(t, true); };
 
-export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey(), speech, v4Delete, onboardingQuota = onboardingQuotaFromEnv() }: V4AppOptions) {
+export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey(), speech, v4Delete, onboardingQuota = onboardingQuotaFromEnv(), push, verifyTick = googleTickVerifier(baseUrl), emailOn = process.env.AIMYEAR_V4_EMAIL === '1' }: V4AppOptions) {
   const postingDeps = () => posting ?? productionPosting();
+  const pushDeps = () => push ?? productionPush();
   const accounts = () => accountBackend ?? firestoreAccountBackend();
   const proCheck = () => pro ?? v4Pro();
   const emailFor = emailOf ?? (async (uid: string) => (await accounts().authUser(uid))?.email ?? null);
@@ -210,15 +243,24 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
   });
 
   if (problems.enabled()) problems.useOutbox(problems.firestoreOutbox(initFirestore));
-  app.post('/tick/:token', async (req, res) => {
-    if (!tokens.has(String(req.params.token))) { res.status(401).json({ error: 'unauthorized' }); return; }
+  const runTick = async (res: express.Response) => {
     try {
       const sent = await problems.drain();
       if (sent) console.log(JSON.stringify({ severity: 'INFO', evt: 'problems_drain', ...sent }));
-      const due = await v4Tick({ pending: postingDeps().pending, serviceFor: svcFor, posting: postingDeps(), weekly: weeklyDeps });
-      if (due.auto_posts.posted + due.auto_posts.failed + due.reviews.sent + due.reviews.failed + due.errors) console.log(JSON.stringify({ severity: 'INFO', evt: 'v4_tick', ...due }));
+      const due = await v4Tick({ pending: postingDeps().pending, serviceFor: svcFor, posting: postingDeps(), weekly: weeklyDeps, emailOn, push: pushDeps });
+      if (due.auto_posts.posted + due.auto_posts.failed + due.reviews.sent + due.reviews.failed + due.pushes.sent + due.pushes.failed + due.errors) console.log(JSON.stringify({ severity: 'INFO', evt: 'v4_tick', ...due }));
       res.json({ ok: true, problems: sent, ...due });
     } catch (e) { console.error('[tick] failed', (e as Error).message); res.status(500).json({ error: 'try again' }); }
+  };
+  // Cloud Scheduler, every minute: Google's identity token of AIMYEAR_TICK_INVOKER.
+  app.post('/tick', async (req, res) => {
+    if (!(await verifyTick((req.header('authorization') ?? '').replace(/^Bearer\s+/i, '').trim()))) { res.status(401).json({ error: 'unauthorized' }); return; }
+    await runTick(res);
+  });
+  // A static token (AIMYEAR_TOKENS) in the path, for scripts.
+  app.post('/tick/:token', async (req, res) => {
+    if (!tokens.has(String(req.params.token))) { res.status(401).json({ error: 'unauthorized' }); return; }
+    await runTick(res);
   });
 
   // ---- the weekly review email's unsubscribe link (RFC 8058 one-click), v4 settings ----
@@ -287,6 +329,43 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     const b = (req.body ?? {}) as { text?: unknown; language?: unknown };
     if (typeof b.text !== 'string') throw new CaptureError('Send the recognized text as { "text": "..." }.');
     res.set('Cache-Control', 'no-store').json(await new V4Capture(svcFor(uid), speechOf()).clean(b.text, typeof b.language === 'string' ? b.language : undefined));
+  }));
+
+  // ---- devices for pushes (src/v4/push.ts; docs/notifications.md): the app's Firebase sign-in only ----
+  const appOnly = (res: express.Response, via: string) => {
+    if (via === 'firebase') return false;
+    res.status(403).json({ error: 'Devices are registered by the AimYear app.', code: 'app_only', speak: 'Only the AimYear app registers a device.' });
+    return true;
+  };
+  const tokenOf = (b: unknown) => { const t = (b as { token?: unknown } | undefined)?.token; return typeof t === 'string' && t.length >= 8 && t.length <= 4096 ? t : null; };
+  const optToken = (v: unknown) => v === undefined ? undefined : v === null || v === '' ? null : typeof v === 'string' && v.length <= 4096 ? v : undefined;
+  // POST /devices { token, platform: ios|android|macos, live_start_token? }: Pro only (402 pro_required).
+  app.post('/devices', signed(async (req, res, uid, via) => {
+    res.set('Cache-Control', 'no-store');
+    if (appOnly(res, via)) return;
+    const b = (req.body ?? {}) as { platform?: unknown; live_start_token?: unknown };
+    const token = tokenOf(b);
+    if (!token || !PLATFORMS.includes(b.platform as Platform)) { res.status(400).json({ error: 'Send { "token": "<FCM token>", "platform": "ios" | "android" | "macos", "live_start_token"?: "..." }.', code: 'bad_request', speak: 'The device could not be registered.' }); return; }
+    if (!(await proCheck().isPro(uid).catch(() => false))) { res.status(402).json({ error: 'Notifications are part of AimYear Pro.', code: 'pro_required', speak: 'Notifications are part of AimYear Pro.' }); return; }
+    res.json(await registerDevice(svcFor(uid), pushDeps(), { token, platform: b.platform as Platform, live_start_token: optToken(b.live_start_token) }));
+  }));
+  // POST /devices/unregister { token }: on sign-out or when notifications are turned off.
+  app.post('/devices/unregister', signed(async (req, res, uid, via) => {
+    res.set('Cache-Control', 'no-store');
+    if (appOnly(res, via)) return;
+    const token = tokenOf(req.body);
+    if (!token) { res.status(400).json({ error: 'Send { "token": "<FCM token>" }.', code: 'bad_request' }); return; }
+    res.json(await unregisterDevice(svcFor(uid), pushDeps(), token));
+  }));
+  // POST /devices/live-activity { token, start_token?, activity_token?, ended? }: the iPhone's Live Activity tokens.
+  app.post('/devices/live-activity', signed(async (req, res, uid, via) => {
+    res.set('Cache-Control', 'no-store');
+    if (appOnly(res, via)) return;
+    const b = (req.body ?? {}) as { start_token?: unknown; activity_token?: unknown; ended?: unknown };
+    const token = tokenOf(b);
+    if (!token) { res.status(400).json({ error: 'Send { "token": "<FCM token>", "start_token"?, "activity_token"?, "ended"? }.', code: 'bad_request' }); return; }
+    const r = await reportLive(svcFor(uid), pushDeps(), token, { start_token: optToken(b.start_token), activity_token: optToken(b.activity_token), ended: b.ended === true });
+    res.status(r.ok ? 200 : 404).json(r);
   }));
 
   // POST /account/delete {confirm: true}: the account, its data and the sign-in (src/v4/delete.ts).

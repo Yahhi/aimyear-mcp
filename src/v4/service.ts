@@ -35,6 +35,8 @@ export interface ServiceDeps {
   defaultTimezone?: string;
   /** After an entry is saved (add_entry, stop_work): the automatic WIP todo (src/v4/posting.ts). Its answer joins the reply. */
   onEntry?: (e: Entry, s: V4Settings, svc: V4Service) => Promise<{ speak: string; data: Record<string, unknown> } | null>;
+  /** After a session starts or stops: the pushes for the timer (src/v4/push.ts syncTimer). */
+  onTimer?: (svc: V4Service) => Promise<unknown>;
   /** After settings change: the weekly review email is queued or dropped (src/v4/weekly.ts). */
   onSettings?: (s: V4Settings, svc: V4Service) => Promise<void>;
   /** After get_brief (the start of a chat): the weekly review email is kept queued (src/v4/weekly.ts). */
@@ -77,6 +79,9 @@ export class V4Service {
   }
 
   private get rules() { return this.gate.rules; }
+
+  /** The timer's pushes; a failure never fails the start or stop. */
+  private async afterTimer() { await this.deps.onTimer?.(this).catch(e => console.error('[timer] pushes failed', (e as Error).message)); }
 
   /** The same service for a call made in the app's onboarding: reasoned answers up to `limit` without Pro. */
   withOnboarding(limit: number): V4Service { return new V4Service({ ...this.deps, onboardingAi: limit }); }
@@ -237,6 +242,7 @@ export class V4Service {
     const s = { id: randomUUID().slice(0, 12), what: r.fields.what, started_at: nowIso, project: r.fields.project, area: r.fields.area };
     const out = await this.store.startSession(s, nowIso);
     if (!out.started) return done(`"${out.session.what}" is already running since ${out.session.started_at}; nothing new was started.`, { session: out.session }, r.reviewed_by);
+    await this.afterTimer();
     const timer = await this.store.getTimer();
     const others = timer.running.length - 1;
     return done(`Started: "${s.what}".${others ? ` ${others} other session${others === 1 ? '' : 's'} running too.` : ''} When it ends, stop_work with what changed.`, { session: s, running: timer.running }, r.reviewed_by);
@@ -269,6 +275,7 @@ export class V4Service {
     if (minutes < this.rules.settings.min_session_minutes) {
       // Rule entry.minutes: an accidental start, not a fact of work, so nothing is stored.
       await this.store.stopSession(s.id, null, nowIso);
+      await this.afterTimer();
       return done(`Stopped "${s.what}" after under ${this.rules.settings.min_session_minutes} minutes: taken as an accidental start, nothing recorded.`, { stopped: s.id, recorded: false });
     }
     const draft: EntryDraft = { what: a.what, at: s.started_at, minutes, ended_at: new Date(end).toISOString(), project: s.project, area: s.area, source: 'timer' };
@@ -282,6 +289,7 @@ export class V4Service {
     const entry = this.entryFrom(s.id, r.fields, r.judged_by, r.judged_by === 'code' && !ctx.aim ? 'No aim set yet, so nothing counts toward it.' : r.rationale);
     const stopped = await this.store.stopSession(s.id, entry, nowIso);
     if (!stopped) return done(`"${s.what}" was already stopped.`, { stopped: s.id });
+    await this.afterTimer();
     const after = await this.afterEntry(entry, ctx.settings);
     const w = await this.weekLine(ctx.settings, ctx.today);
     const quiet = ctx.settings.tracking !== 'time';

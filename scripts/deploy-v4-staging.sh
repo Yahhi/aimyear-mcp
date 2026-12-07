@@ -23,6 +23,10 @@
 # V4_ONBOARDING_AI_QUOTA  reasoned answers per account in the app's onboarding without Pro
 #                  (docs/pricing.md, "Onboarding has its own AI allowance"). Default 30; 0 turns
 #                  it off. The app marks those calls with x-aimyear-context: onboarding.
+# Pushes (src/v4/push.ts) go through FCM with the service account, as on the current service: the
+#                  APNs key is in the Firebase project, so no push secret is needed here.
+#                  AIMYEAR_TICK_INVOKER is the Cloud Scheduler account whose signed identity token
+#                  POST /tick accepts (not a secret).
 # V4_EMAIL=1       the weekly review email through SES (the same AWS role as the current service;
 #                  needs V4_POSTING=1 or AIMYEAR_UNSUBSCRIBE_KEY for the unsubscribe links). Off by
 #                  default: on staging the person would get two Sunday emails.
@@ -33,8 +37,10 @@
 #   gcloud secrets add-iam-policy-binding aimyear-v4-tokens --project aimyear-app \
 #     --member serviceAccount:aimyear-mcp@aimyear-app.iam.gserviceaccount.com --role roles/secretmanager.secretAccessor
 # After the first deploy, the run.app host in Firebase Auth's authorized domains, so the OAuth
-# consent page can sign in there. The /tick scheduler job for v4 (every minute, POST
-# $URL/tick/<token from aimyear-v4-tokens>) sends automatic WIP todos and weekly emails.
+# consent page can sign in there. The /tick scheduler job for v4, aimyear-v4-tick (us-central1,
+# every minute, POST https://api.aimyear.com/tick with an OIDC token of aimyear-tick-invoker,
+# audience https://api.aimyear.com/tick) sends pushes, automatic WIP todos and, with V4_EMAIL=1,
+# weekly emails.
 set -euo pipefail
 
 PROJECT=aimyear-app
@@ -48,7 +54,8 @@ ENV="$ENV,ANTHROPIC_FEDERATION_RULE_ID=fdrl_0198djrEA7bomAzumR9kS1JZ,ANTHROPIC_O
 ENV="$ENV,ANTHROPIC_SERVICE_ACCOUNT_ID=svac_01VanbEzt25gH1b31N8oMmWS,ANTHROPIC_WORKSPACE_ID=wrkspc_012JqUtDCHQ6CErwifVXb6RD"
 [ -n "${AIMYEAR_PRO_UIDS:-}" ] && ENV="$ENV,AIMYEAR_PRO_UIDS=$AIMYEAR_PRO_UIDS"
 ENV="$ENV,V4_ONBOARDING_AI_QUOTA=${V4_ONBOARDING_AI_QUOTA:-30}"
-[ "${V4_EMAIL:-}" = 1 ] && ENV="$ENV,AWS_ROLE_ARN=arn:aws:iam::539247463479:role/aimyear-mcp-ses,AWS_REGION=us-east-1"
+ENV="$ENV,AIMYEAR_TICK_INVOKER=aimyear-tick-invoker@aimyear-app.iam.gserviceaccount.com"
+[ "${V4_EMAIL:-}" = 1 ] && ENV="$ENV,AIMYEAR_V4_EMAIL=1,AWS_ROLE_ARN=arn:aws:iam::539247463479:role/aimyear-mcp-ses,AWS_REGION=us-east-1"
 
 SECRETS="AIMYEAR_TOKENS=aimyear-v4-tokens:latest,TYPESAFE_API_KEY=typesafe-api-key:latest,PROBLEMS_PUBLIC_KEY=PROBLEMS_PUBLIC_KEY:latest,REVENUECAT_SECRET_KEY=REVENUECAT_SECRET_KEY:latest"
 [ "${V4_POSTING:-}" = 1 ] && SECRETS="$SECRETS,AIMYEAR_SOCIAL_KEY=AIMYEAR_SOCIAL_KEY:latest"

@@ -31,6 +31,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import type { StyleSource, StyleDoc } from './styles.js';
 import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Timer, type V4Aim, type V4Settings, type V4Step, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine, type V4AutoPost, type ReviewEmail } from './types.js';
 import type { PostRecord, SocialAccount } from '../types.js';
+import type { DevicePatch, V4Device } from './push.js';
 import { openStepsForJudging } from './path.js';
 
 export const v4Root = (env: NodeJS.ProcessEnv = process.env) => (env.AIMYEAR_V4_ROOT ?? 'v4/main').replace(/^\/+|\/+$/g, '');
@@ -90,6 +91,13 @@ export interface V4Store {
    * `limit` were taken, atomically. The count lives on the person's own document.
    */
   takeOnboardingAi(limit: number): Promise<{ taken: boolean; used: number }>;
+  /** The devices the app registered for pushes (src/v4/push.ts). */
+  listDevices(): Promise<V4Device[]>;
+  /** Writes only the fields given (a merge): two reports at once must not undo each other. */
+  saveDevice(d: DevicePatch): Promise<void>;
+  deleteDevice(id: string): Promise<void>;
+  /** One nudge a day (docs/notifications.md): true, and marked, if none was sent on this local date. Atomic. */
+  takeNudge(date: string): Promise<boolean>;
 }
 
 export const EMPTY_TIMER = (): Timer => ({ running: [], started_at: null, updated_at: '' });
@@ -100,6 +108,18 @@ export class FirestoreV4Store implements V4Store {
   constructor(readonly uid: string, private db: Firestore, private root = v4Root()) {}
   private user() { return this.db.doc(`${this.root}/users/${this.uid}`); }
   private one<T>(col: string, id: string) { return this.user().collection(col).doc(id) as FirebaseFirestore.DocumentReference<T>; }
+
+  async listDevices() { return (await this.user().collection('devices').get()).docs.map(d => d.data() as V4Device); }
+  async saveDevice(d: DevicePatch) { await this.one('devices', d.id).set(plain(d), { merge: true }); }
+  async deleteDevice(id: string) { await this.one('devices', id).delete(); }
+  async takeNudge(date: string) {
+    return this.db.runTransaction(async tx => {
+      const ref = this.user();
+      if ((await tx.get(ref)).get('nudge_date') === date) return false;
+      tx.set(ref, { nudge_date: date }, { merge: true });
+      return true;
+    });
+  }
 
   async takeOnboardingAi(limit: number) {
     return this.db.runTransaction(async tx => {
