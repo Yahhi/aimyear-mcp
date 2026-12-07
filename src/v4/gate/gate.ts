@@ -139,6 +139,8 @@ export class Gate {
   constructor(private deps: GateDeps) {}
 
   get rules() { return this.deps.rules; }
+  /** Whether Claude is configured (federation), so reason() can answer at all. */
+  get hasReviewer() { return !!this.deps.reviewer; }
 
   /**
    * A reasoned answer (Pro, src/v4/pro-line.ts): one model call outside the gate's levels, for

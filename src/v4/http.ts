@@ -29,6 +29,8 @@ import { v4Pro } from './pro.js';
 import { firestorePending } from './pending.js';
 import { realClients, V4Posting, type PostingDeps } from './posting.js';
 import { v4Tick } from './tick.js';
+import { CaptureError, V4Capture } from './capture.js';
+import { googleSpeechFromEnv, SPEECH_MAX_BYTES, SpeechRefused, SpeechUnavailable, type SpeechToText } from './speech.js';
 import { armWeeklyReview, type WeeklyDeps } from './weekly.js';
 import { DEFAULT_FROM, sesSender } from '../review/deliver.js';
 import { unsubscribeKey, unsubscribePage, verifyUnsubscribeToken } from '../review/unsubscribe.js';
@@ -101,11 +103,13 @@ export interface V4AppOptions {
   weekly?: () => WeeklyDeps;
   /** The unsubscribe links' key (src/review/unsubscribe.ts). */
   unsubscribeKey?: Buffer | null;
+  /** Server speech recognition for /ideas/transcribe; tests pass a fake, null turns it off. */
+  speech?: SpeechToText | null;
 }
 
 const realVerify: VerifyIdToken = t => { initFirestore(); return getAuth().verifyIdToken(t, true); };
 
-export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey() }: V4AppOptions) {
+export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey(), speech }: V4AppOptions) {
   const postingDeps = () => posting ?? productionPosting();
   const accounts = () => accountBackend ?? firestoreAccountBackend();
   const proCheck = () => pro ?? v4Pro();
@@ -233,6 +237,38 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
       return { uid: String(info.extra?.uid), via: 'oauth', client: `oauth:${info.clientId.slice(0, 8)}`, clientId: info.clientId };
     } catch { return 'invalid'; }
   };
+
+  // ---- the app's routes: signed in with the same Bearer as /mcp ----
+  const signed = (fn: (req: express.Request, res: express.Response, uid: string) => Promise<void>) => async (req: express.Request, res: express.Response) => {
+    try {
+      if (!originAllowed(req.header('origin'), baseUrl, extraOrigins)) { res.status(403).json({ error: 'origin not allowed' }); return; }
+      const who = await identify((req.header('authorization') ?? '').replace(/^Bearer\s+/i, '').trim());
+      if (!who || who === 'invalid') { res.status(401).set('WWW-Authenticate', `Bearer resource_metadata="${resourceMetadata}"${who === 'invalid' ? ', error="invalid_token"' : ''}`).json({ error: 'sign in required', speak: 'Sign in to AimYear again.' }); return; }
+      await fn(req, res, who.uid);
+    } catch (e) {
+      if (e instanceof SpeechUnavailable) { res.status(503).json({ error: e.message, code: e.code, speak: e.message }); return; }
+      if (e instanceof SpeechRefused || e instanceof CaptureError) { res.status(400).json({ error: e.message, code: e.code, speak: e.message }); return; }
+      console.error(`[${req.path}] failed`, (e as Error).message);
+      if (!res.headersSent) res.status(500).json({ error: 'Something went wrong. Try again.', speak: 'Something went wrong. Try again.' });
+    }
+  };
+  let realSpeech: SpeechToText | null | undefined;
+  const speechOf = () => speech !== undefined ? speech : (realSpeech === undefined ? (realSpeech = googleSpeechFromEnv()) : realSpeech);
+  // Spoken ideas (ported from idea-treasury). GET: may the app record for the server? POST: the
+  // recording as the body (audio/wav, at most a minute; ?lang=ru-RU) answers { text }; the audio
+  // is not kept; 503 speech_unavailable: recognize on the device.
+  app.get('/ideas/transcribe', signed(async (_req, res, uid) => { res.set('Cache-Control', 'no-store').json(await new V4Capture(svcFor(uid), speechOf()).speechStatus()); }));
+  app.post('/ideas/transcribe', express.raw({ type: 'audio/*', limit: SPEECH_MAX_BYTES }), signed(async (req, res, uid) => {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw new CaptureError('Send the recording as the request body, with Content-Type audio/wav.');
+    const lang = typeof req.query.lang === 'string' ? req.query.lang : 'en-US';
+    res.set('Cache-Control', 'no-store').json(await new V4Capture(svcFor(uid), speechOf()).transcribe(req.body, req.header('content-type') ?? '', lang));
+  }));
+  // POST /ideas/clean { text, language? } answers { text, changed }: misheard words fixed; nothing is saved.
+  app.post('/ideas/clean', signed(async (req, res, uid) => {
+    const b = (req.body ?? {}) as { text?: unknown; language?: unknown };
+    if (typeof b.text !== 'string') throw new CaptureError('Send the recognized text as { "text": "..." }.');
+    res.set('Cache-Control', 'no-store').json(await new V4Capture(svcFor(uid), speechOf()).clean(b.text, typeof b.language === 'string' ? b.language : undefined));
+  }));
 
   const handle = async (req: express.Request, res: express.Response) => {
     if (!originAllowed(req.header('origin'), baseUrl, extraOrigins)) { res.status(403).json({ error: 'origin not allowed' }); return; }
