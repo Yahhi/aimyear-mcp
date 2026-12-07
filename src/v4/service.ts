@@ -23,6 +23,12 @@ export interface ServiceDeps {
   store: V4Store;
   gate: Gate;
   isPro: ProCheck;
+  /**
+   * Set only on a call the AimYear app makes in onboarding (header x-aimyear-context:
+   * onboarding, with the app's Firebase sign-in): without Pro, reasoned answers are allowed up
+   * to this many per account (docs/pricing.md, "Onboarding has its own AI allowance").
+   */
+  onboardingAi?: number;
   styles?: StyleSource | null;
   stylesEnabled?: boolean;
   now?: () => Date;
@@ -71,6 +77,20 @@ export class V4Service {
   }
 
   private get rules() { return this.gate.rules; }
+
+  /** The same service for a call made in the app's onboarding: reasoned answers up to `limit` without Pro. */
+  withOnboarding(limit: number): V4Service { return new V4Service({ ...this.deps, onboardingAi: limit }); }
+
+  /**
+   * May this call get a reasoned answer: Pro, or else one from the onboarding allowance. Pro
+   * never touches the allowance. A failing check counts as no (fails closed).
+   */
+  private mayReason: ProCheck = async uid => {
+    if (await this.deps.isPro(uid).catch(() => false)) return true;
+    const limit = this.deps.onboardingAi ?? 0;
+    if (limit <= 0) return false;
+    return (await this.store.takeOnboardingAi(limit).catch(e => { console.error('[onboarding_ai] count failed', (e as Error).message); return { taken: false }; })).taken;
+  };
 
   /** What the step-5 modules (plans, posting) share with the service: the store, the gate, the clock, the gate context. */
   kit() {
@@ -492,7 +512,7 @@ export class V4Service {
 
   /** What replaces a stopped step or stage: a Pro reasoned answer, or the question to ask. */
   private async proposeReplacement(what: 'step' | 'stage', title: string, reason: string, stage: Stage, path: Path, ctx: GateContext): Promise<ReasonedResult<{ proposal: string; why: string } | null>> {
-    return reasoned(this.deps.isPro, this.store.uid, 'replace_stopped_step', () => this.gate.reason({
+    return reasoned(this.mayReason, this.store.uid, 'replace_stopped_step', () => this.gate.reason({
       uid: this.store.uid, tool: what === 'step' ? 'edit_step' : 'edit_stage', what: 'replace_stopped', tier: 'opus', style: ctx.style,
       task: `A ${what} of the path was stopped. Propose the one ${what} that replaces it: a concrete action on the hard part (rules method.hard_first, step.concrete) that tries the same stage another way, using what the stop reason teaches. If nothing in the facts supports a good proposal, say so in "why" and leave "proposal" empty.`,
       input: { aim: ctx.aim, stopped: { what, title, reason }, stage: { title: stage.title, kind: stage.kind, metric: stage.metric, target: stage.target, value: stage.value }, stage_steps: path.steps.filter(s => s.stage === stage.id).map(s => ({ title: s.title, status: s.status, done_note: s.done_note, stop_reason: s.stop_reason })), recent_entries: ctx.recent },
@@ -569,7 +589,7 @@ export class V4Service {
    * stages that exist are kept; a failing model leaves the item unplaced, to be placed later.
    */
   private async placeItems(items: VaultItem[], path: Path, ctx: GateContext): Promise<ReasonedResult<number>> {
-    return reasoned(this.deps.isPro, this.store.uid, 'place_idea', async () => {
+    return reasoned(this.mayReason, this.store.uid, 'place_idea', async () => {
       const current = currentStageIds(path);
       const out = await this.gate.reason({
         uid: this.store.uid, tool: 'remember', what: 'place', tier: 'haiku', style: ctx.style,
@@ -698,7 +718,7 @@ export class V4Service {
    * day's stored verdict; get_review (fresh) makes a new one.
    */
   private async verdict(s: V4Settings, today: string, fresh: boolean): Promise<ReasonedResult<Verdict | null>> {
-    return reasoned(this.deps.isPro, this.store.uid, 'verdict', async () => {
+    return reasoned(this.mayReason, this.store.uid, 'verdict', async () => {
       const aim = await this.store.getAim();
       if (!aim) return null;
       const weeks = this.rules.settings.not_working_weeks;

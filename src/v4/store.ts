@@ -85,6 +85,11 @@ export interface V4Store {
   saveWeekShape(w: WeekShape): Promise<void>;
   getDayShape(date: string): Promise<DayShape | null>;
   saveDayShape(d: DayShape): Promise<void>;
+  /**
+   * The onboarding AI allowance (docs/pricing.md): takes one reasoned answer if fewer than
+   * `limit` were taken, atomically. The count lives on the person's own document.
+   */
+  takeOnboardingAi(limit: number): Promise<{ taken: boolean; used: number }>;
 }
 
 export const EMPTY_TIMER = (): Timer => ({ running: [], started_at: null, updated_at: '' });
@@ -95,6 +100,16 @@ export class FirestoreV4Store implements V4Store {
   constructor(readonly uid: string, private db: Firestore, private root = v4Root()) {}
   private user() { return this.db.doc(`${this.root}/users/${this.uid}`); }
   private one<T>(col: string, id: string) { return this.user().collection(col).doc(id) as FirebaseFirestore.DocumentReference<T>; }
+
+  async takeOnboardingAi(limit: number) {
+    return this.db.runTransaction(async tx => {
+      const ref = this.user();
+      const used = Number((await tx.get(ref)).get('onboarding_ai_used') ?? 0) || 0;
+      if (used >= limit) return { taken: false, used };
+      tx.set(ref, { onboarding_ai_used: used + 1 }, { merge: true });
+      return { taken: true, used: used + 1 };
+    });
+  }
 
   async getSettings() { return ((await this.one<V4Settings>('settings', 'main').get()).data() ?? null); }
   async saveSettings(s: V4Settings) { await this.one('settings', 'main').set(plain(s)); }

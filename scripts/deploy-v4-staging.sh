@@ -20,6 +20,9 @@
 #                  RevenueCat's API, then the v4 mirror (v4/main/users/{uid}/pro/main).
 # V4_POSTING=1     posting to WIP and Bluesky: AIMYEAR_SOCIAL_KEY (the secret of the same name,
 #                  as on the current service) seals the logins. Off: connect_social refuses.
+# V4_ONBOARDING_AI_QUOTA  reasoned answers per account in the app's onboarding without Pro
+#                  (docs/pricing.md, "Onboarding has its own AI allowance"). Default 30; 0 turns
+#                  it off. The app marks those calls with x-aimyear-context: onboarding.
 # V4_EMAIL=1       the weekly review email through SES (the same AWS role as the current service;
 #                  needs V4_POSTING=1 or AIMYEAR_UNSUBSCRIBE_KEY for the unsubscribe links). Off by
 #                  default: on staging the person would get two Sunday emails.
@@ -44,6 +47,7 @@ ENV="AIMYEAR_PROJECT=$PROJECT,AIMYEAR_TZ=Europe/Madrid,AIMYEAR_V4_ROOT=v4/main,T
 ENV="$ENV,ANTHROPIC_FEDERATION_RULE_ID=fdrl_0198djrEA7bomAzumR9kS1JZ,ANTHROPIC_ORGANIZATION_ID=56f90d91-0756-4604-8e94-314f3195fd24"
 ENV="$ENV,ANTHROPIC_SERVICE_ACCOUNT_ID=svac_01VanbEzt25gH1b31N8oMmWS,ANTHROPIC_WORKSPACE_ID=wrkspc_012JqUtDCHQ6CErwifVXb6RD"
 [ -n "${AIMYEAR_PRO_UIDS:-}" ] && ENV="$ENV,AIMYEAR_PRO_UIDS=$AIMYEAR_PRO_UIDS"
+ENV="$ENV,V4_ONBOARDING_AI_QUOTA=${V4_ONBOARDING_AI_QUOTA:-30}"
 [ "${V4_EMAIL:-}" = 1 ] && ENV="$ENV,AWS_ROLE_ARN=arn:aws:iam::539247463479:role/aimyear-mcp-ses,AWS_REGION=us-east-1"
 
 SECRETS="AIMYEAR_TOKENS=aimyear-v4-tokens:latest,TYPESAFE_API_KEY=typesafe-api-key:latest,PROBLEMS_PUBLIC_KEY=PROBLEMS_PUBLIC_KEY:latest,REVENUECAT_SECRET_KEY=REVENUECAT_SECRET_KEY:latest"

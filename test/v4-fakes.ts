@@ -29,7 +29,12 @@ export class MemoryV4Store implements V4Store {
   timer: Timer = EMPTY_TIMER();
   week: WeekShape | null = null;
   days = new Map<string, DayShape>();
+  onboardingAiUsed = 0;
   writes = 0;
+  async takeOnboardingAi(limit: number) {
+    if (this.onboardingAiUsed >= limit) return { taken: false, used: this.onboardingAiUsed };
+    return { taken: true, used: ++this.onboardingAiUsed };
+  }
   /** A one-stage path with these steps, for tests about the classifier's step choice. */
   setSteps(list: { id: string; title: string; status: Step['status'] }[]) {
     this.path = { tracks: [], stages: [{ id: 'st1', track: null, title: 'First stage', kind: 'steps', metric: null, target: null, value: null, due: null, status: 'doing', done_note: null, stop_reason: null, ended_at: null }],

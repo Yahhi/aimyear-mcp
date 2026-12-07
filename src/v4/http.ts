@@ -108,11 +108,27 @@ export interface V4AppOptions {
   speech?: SpeechToText | null;
   /** The v4 part of deleting an account (src/v4/delete.ts); tests pass a fake. */
   v4Delete?: V4DeleteBackend;
+  /** Reasoned answers per account in the app's onboarding without Pro (V4_ONBOARDING_AI_QUOTA, default 30; 0 turns it off). */
+  onboardingQuota?: number;
 }
+
+/** V4_ONBOARDING_AI_QUOTA: a whole number, 0 or more; anything else means the default, 30. */
+export function onboardingQuotaFromEnv(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.V4_ONBOARDING_AI_QUOTA ?? '');
+  return env.V4_ONBOARDING_AI_QUOTA?.trim() && Number.isInteger(n) && n >= 0 ? n : 30;
+}
+
+/**
+ * A call made in the AimYear app's onboarding: the header x-aimyear-context: onboarding, honored
+ * only with the app's own Firebase sign-in. An agent (OAuth or a static token) sending it gets
+ * nothing extra: agents stay free without reasoning.
+ */
+export const inOnboarding = (req: express.Request, via: 'token' | 'firebase' | 'oauth' | undefined) =>
+  via === 'firebase' && String(req.header('x-aimyear-context') ?? '').trim().toLowerCase() === 'onboarding';
 
 const realVerify: VerifyIdToken = t => { initFirestore(); return getAuth().verifyIdToken(t, true); };
 
-export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey(), speech, v4Delete }: V4AppOptions) {
+export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey(), speech, v4Delete, onboardingQuota = onboardingQuotaFromEnv() }: V4AppOptions) {
   const postingDeps = () => posting ?? productionPosting();
   const accounts = () => accountBackend ?? firestoreAccountBackend();
   const proCheck = () => pro ?? v4Pro();
@@ -299,7 +315,8 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     }
     dropUnservedVersionHeader(req);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    const svc = signedIn ? svcFor(signedIn.uid) : null;
+    const base = signedIn ? svcFor(signedIn.uid) : null;
+    const svc = base && inOnboarding(req, signedIn?.via) ? base.withOnboarding(onboardingQuota) : base;
     const server = buildV4Server(svc, signedIn?.client ?? '', signedIn ? accountFor(signedIn.uid, signedIn.clientId) : null, svc ? new V4Posting(svc, postingDeps()) : null);
     instrument(transport, req.body, ctx);
     res.on('close', () => { transport.close().catch(() => {}); server.close().catch(() => {}); });
