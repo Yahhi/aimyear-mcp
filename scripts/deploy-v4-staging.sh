@@ -38,7 +38,7 @@ gcloud run deploy "$SERVICE" --source . --project "$PROJECT" --region "$REGION" 
   --service-account "$SA" --allow-unauthenticated \
   --command node --args dist/v4/index.js \
   --set-env-vars "$ENV" \
-  --update-secrets "TYPESAFE_API_KEY=typesafe-api-key:latest,PROBLEMS_PUBLIC_KEY=PROBLEMS_PUBLIC_KEY:latest" \
+  --update-secrets "TYPESAFE_API_KEY=typesafe-api-key:latest,PROBLEMS_PUBLIC_KEY=PROBLEMS_PUBLIC_KEY:latest,REVENUECAT_SECRET_KEY=REVENUECAT_SECRET_KEY:latest" \
   --quiet
 
 if [ -z "$URL" ]; then
