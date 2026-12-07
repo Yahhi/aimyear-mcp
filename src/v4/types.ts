@@ -173,13 +173,16 @@ export interface Verdict {
   /** The model's words (or plain words from code when no model answered). */
   words: string;
   push_first: {
-    step: { id: string; title: string } | null;
+    /** later: the step is in a later stage of its track, pushed forward because no current stage has a hard step. */
+    step: { id: string; title: string; stage: string; later: boolean } | null;
     idea: { id: string; text: string } | null;
     /** not_working with no idea to offer: the question to ask the person. */
     question: string | null;
     why: string;
   };
   track: { id: string | null; title: string | null; weeks: number } | null;
+  /** Current stages that look done or stale (overdue, preparation only, no open step). */
+  stale: { id: string; title: string; why: 'overdue' | 'no_hard_step' | 'no_open_step' }[];
   judged_by: 'opus' | 'code';
   at: string;
   rules_version: string;

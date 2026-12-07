@@ -107,6 +107,14 @@ per track; countable with `metric` and `target`, or measured by their steps), an
 ("email 10 people from the waitlist", not "do marketing"); AimYear judges each one. When the
 answer warns that a stage starts with preparation, put the hard step first.
 
+When `get_brief` says a current stage has no open step, ask the user for its next step and
+add it, or end the stage. When the verdict says a stage looks done or stale (overdue, or only
+preparation left), offer to stop it with a reason or reorder the path.
+
+Carrying history over from before AimYear: `edit_step` / `edit_stage` with `ended_on` (the
+past day it ended) record the move on that day, not today, and nothing when an entry already
+covers it. `record_progress` takes a `date` the same way.
+
 To change the path, `get_path` first and send it back with the ids. An open stage or step
 cannot just disappear: end it with `edit_step` / `edit_stage` (done with what came back, or
 stopped with why). Done and stopped ones stay as history.

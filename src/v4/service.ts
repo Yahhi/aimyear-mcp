@@ -4,7 +4,7 @@
  * get_brief with the facts only. Every write passes the gate; every answer is the envelope.
  */
 import { randomUUID } from 'node:crypto';
-import { addDays, isValidDate, isoWeekday, localDate, weekStart } from '../dates.js';
+import { addDays, atLocal, isValidDate, isoWeekday, localDate, weekStart } from '../dates.js';
 import { done, needsChanges, refused, saved, type Change, type Reply } from './envelope.js';
 import { Gate, type GateContext } from './gate/gate.js';
 import { correctionSpec, entrySpec, normWhat, settingsSpec, shapeSpec, startSpec, type EntryDraft, type ShapeDraft } from './gate/specs.js';
@@ -339,8 +339,10 @@ export class V4Service {
       { ...pathView(path), ...(warn.length ? { warnings: warn } : {}) }, r.reviewed_by);
   }
 
-  async editStep(a: { id: string; title?: string; status?: Status; done_note?: string; stop_reason?: string; replaced_by?: string }): Promise<Reply> {
+  async editStep(a: { id: string; title?: string; status?: Status; done_note?: string; stop_reason?: string; replaced_by?: string; ended_on?: string }): Promise<Reply> {
     const ctx = await this.context();
+    const bad = this.endedOnProblem(a.ended_on, a.status, ctx.today);
+    if (bad) return bad;
     const path = await this.store.getPath();
     const step = path.steps.find(s => s.id === a.id);
     if (!step) return refused(`No step ${a.id}. get_path shows the ids.`, { code: 'not_found' });
@@ -351,14 +353,15 @@ export class V4Service {
     if (!r.ok) return r.reply;
     const f = r.fields;
     const nowIso = this.now().toISOString();
+    const endIso = a.ended_on ? atLocal(a.ended_on, '12:00', ctx.timezone).toISOString() : nowIso;
     const stage = path.stages.find(s => s.id === step.stage)!;
     if (f.title !== undefined && f.title !== step.title) { step.title = f.title; step.hard = f.title_hard ?? null; }
     let recorded: Entry | null = null, replacement: Step | null = null, proposal: unknown = undefined;
     if (f.status === 'done') {
-      Object.assign(step, { status: 'done', done_note: f.done_note, ended_at: nowIso });
-      recorded = await this.recordFinished(step, stage, f.done_note!, ctx.today, ctx.timezone);
+      Object.assign(step, { status: 'done', done_note: f.done_note, ended_at: endIso });
+      recorded = await this.recordFinished(step, stage, f.done_note!, a.ended_on ?? ctx.today, ctx.timezone);
     } else if (f.status === 'stopped') {
-      Object.assign(step, { status: 'stopped', stop_reason: f.stop_reason, ended_at: nowIso });
+      Object.assign(step, { status: 'stopped', stop_reason: f.stop_reason, ended_at: endIso });
       if (f.replaced_by) {
         replacement = { id: randomUUID().slice(0, 10), stage: step.stage, title: f.replaced_by, status: 'todo', hard: f.new_hard ?? null, done_note: null, stop_reason: null, replaced_by: null, ended_at: null };
         step.replaced_by = replacement.id;
@@ -378,8 +381,10 @@ export class V4Service {
       { step, stage: { id: stage.id, title: stage.title }, ...(recorded ? { entry: view(recorded, ctx.settings.tracking !== 'time') } : {}), ...(replacement ? { replacement } : {}), ...(proposal !== undefined ? { proposal } : {}), next_step: next }, r.reviewed_by);
   }
 
-  async editStage(a: { id: string; title?: string; status?: Status; done_note?: string; stop_reason?: string; metric?: string; target?: number; due?: string | null }): Promise<Reply> {
+  async editStage(a: { id: string; title?: string; status?: Status; done_note?: string; stop_reason?: string; metric?: string; target?: number; due?: string | null; ended_on?: string }): Promise<Reply> {
     const ctx = await this.context();
+    const bad = this.endedOnProblem(a.ended_on, a.status, ctx.today);
+    if (bad) return bad;
     const path = await this.store.getPath();
     const stage = path.stages.find(s => s.id === a.id);
     if (!stage) return refused(`No stage ${a.id}. get_path shows the ids.`, { code: 'not_found' });
@@ -389,6 +394,7 @@ export class V4Service {
     if (!r.ok) return r.reply;
     const f = r.fields;
     const nowIso = this.now().toISOString();
+    const endIso = a.ended_on ? atLocal(a.ended_on, '12:00', ctx.timezone).toISOString() : nowIso;
     if (f.title !== undefined) stage.title = f.title;
     if (a.metric !== undefined || a.target !== undefined) {
       const metric = a.metric !== undefined ? normWhat(a.metric) : stage.metric;
@@ -402,14 +408,14 @@ export class V4Service {
     if (f.status === 'done' || f.status === 'stopped') {
       // Nothing ends silently: the stage's open steps end with it, with the reason said.
       for (const st of path.steps.filter(x => x.stage === stage.id && isOpen(x.status))) {
-        Object.assign(st, { status: 'stopped', stop_reason: f.status === 'done' ? `the stage was done without it: ${f.done_note}` : `the stage stopped: ${f.stop_reason}`, ended_at: nowIso });
+        Object.assign(st, { status: 'stopped', stop_reason: f.status === 'done' ? `the stage was done without it: ${f.done_note}` : `the stage stopped: ${f.stop_reason}`, ended_at: endIso });
         closed.push(st.title);
       }
       if (f.status === 'done') {
-        Object.assign(stage, { status: 'done', done_note: f.done_note, ended_at: nowIso });
-        recorded = await this.recordFinished(null, stage, f.done_note!, ctx.today, ctx.timezone);
+        Object.assign(stage, { status: 'done', done_note: f.done_note, ended_at: endIso });
+        recorded = await this.recordFinished(null, stage, f.done_note!, a.ended_on ?? ctx.today, ctx.timezone);
       } else {
-        Object.assign(stage, { status: 'stopped', stop_reason: f.stop_reason, ended_at: nowIso });
+        Object.assign(stage, { status: 'stopped', stop_reason: f.stop_reason, ended_at: endIso });
         proposal = await this.proposeReplacement('stage', stage.title, f.stop_reason!, stage, path, ctx);
       }
     } else if (f.status) stage.status = f.status;
@@ -426,20 +432,31 @@ export class V4Service {
   }
 
   /** Rule step.done_note: a finished step or stage is a move toward the aim, unless an entry already records it. */
-  private async recordFinished(step: Step | null, stage: Stage, note: string, today: string, tz: string): Promise<Entry | null> {
-    if (step) {
-      const recent = await this.store.listEntries(addDays(today, -6), today);
-      if (recent.some(e => e.step === step.id)) return null;
-    }
+  private async recordFinished(step: Step | null, stage: Stage, note: string, on: string, tz: string): Promise<Entry | null> {
+    // An entry that already covers it (the step's entry in the week up to that day, or for a
+    // stage the same words that day) means nothing new is recorded.
+    const recent = await this.store.listEntries(addDays(on, -6), on);
+    if (step && recent.some(e => e.step === step.id)) return null;
+    const what = `${step ? step.title : `Stage "${stage.title}" done`}: ${note}`.slice(0, this.rules.settings.max_entry_chars);
+    if (!step && recent.some(e => e.date === on && e.what === what)) return null;
     const nowIso = this.now().toISOString();
+    const today = localDate(this.now(), tz);
+    const at = on === today ? nowIso : atLocal(on, '12:00', tz).toISOString();
     const e: Entry = {
-      id: randomUUID().slice(0, 12), what: `${step ? step.title : `Stage "${stage.title}" done`}: ${note}`.slice(0, this.rules.settings.max_entry_chars),
-      at: nowIso, date: localDate(this.now(), tz), minutes: null, ended_at: null,
+      id: randomUUID().slice(0, 12), what, at, date: on, minutes: null, ended_at: null,
       toward_aim: true, hard: step?.hard ?? null, step: step?.id ?? null, project: null, area: null,
       judged_by: 'code', rationale: step ? 'A finished step of the path.' : 'A finished stage of the path.', source: 'added', created_at: nowIso, updated_at: nowIso,
     };
     await this.store.saveEntry(e);
     return e;
+  }
+
+  /** ended_on: a past date for a step or stage that ended earlier (carrying history over), only with done or stopped. */
+  private endedOnProblem(on: string | undefined, status: Status | undefined, today: string): Reply | null {
+    if (on === undefined) return null;
+    if (status !== 'done' && status !== 'stopped') return needsChanges([{ field: 'ended_on', problem: 'ended_on goes with status done or stopped.', example: `{"status": "done", "done_note": "...", "ended_on": "${addDays(today, -3)}"}` }]);
+    if (!isValidDate(on) || on > today) return needsChanges([{ field: 'ended_on', problem: 'ended_on is a YYYY-MM-DD date, today or earlier.', example: addDays(today, -3) }]);
+    return null;
   }
 
   /** What replaces a stopped step or stage: a Pro reasoned answer, or the question to ask. */
@@ -665,8 +682,8 @@ export class V4Service {
       const ruleId = `verdict.${j.label}`;
       const out = await this.gate.reason({
         uid: this.store.uid, tool: 'get_review', what: 'verdict', tier: 'opus', style,
-        task: `Write the verdict for today. The label is decided already, by rule ${ruleId}: "${j.label}" (reasons: ${j.reasons.join(', ')}). Do not change it. "words": two or three plain sentences to the person: the label in words, the facts behind it, and what to push first (rule verdict.push_first). Never praise hours; speak in days, entries, steps and the number. "step_id": for on_track and behind, the id of one step from "steps" (for behind, the one that would move the number most); for not_working, a step only if no idea fits. "idea_id": for not_working, one idea from "ideas" that tries another way, or null. "question": for not_working with no fitting idea, the one question to ask the person; else "". "why": one short line on why that first.`,
-        input: { label: j.label, reasons: j.reasons, track: j.track, aim: { title: aim.title, kind: aim.kind, metric: aim.metric ?? null, value: aim.value ?? aim.baseline ?? null, target: aim.target ?? null, deadline: aim.deadline }, this_week: facts, steps: j.steps, ideas: j.ideas, stopped_recently: facts.steps_stopped },
+        task: `Write the verdict for today. The label is decided already, by rule ${ruleId}: "${j.label}" (reasons: ${j.reasons.join(', ')}). Do not change it. "words": two or three plain sentences to the person: the label in words, the facts behind it, and what to push first (rule verdict.push_first). Never praise hours; speak in days, entries, steps and the number. "steps" holds every open step of each track: current: true for the track's current stage, false for a later stage. Never say a step is the only open one when others are listed. "step_id": for on_track and behind, the id of one step from "steps" (for behind, the one that would move the number most); prefer a hard step of a current stage; when no current stage has a hard open step, you may push a hard step from a later stage and say it is moved forward. For not_working, a step only if no idea fits. "stale_stages" are current stages that look done or stale (overdue, preparation only, or no open step): say so plainly and suggest stopping it with a reason, or reordering, or naming its next step. "idea_id": for not_working, one idea from "ideas" that tries another way, or null. "question": for not_working with no fitting idea, the one question to ask the person; else "". "why": one short line on why that first.`,
+        input: { label: j.label, reasons: j.reasons, track: j.track, aim: { title: aim.title, kind: aim.kind, metric: aim.metric ?? null, value: aim.value ?? aim.baseline ?? null, target: aim.target ?? null, deadline: aim.deadline }, this_week: facts, steps: j.steps, stale_stages: j.stale, ideas: j.ideas, stopped_recently: facts.steps_stopped },
         schema: { type: 'object', additionalProperties: false, required: ['words', 'step_id', 'idea_id', 'question', 'why'], properties: { words: { type: 'string' }, step_id: { type: ['string', 'null'] }, idea_id: { type: ['string', 'null'] }, question: { type: 'string' }, why: { type: 'string' } } },
         parse: x => {
           const o = x as Record<string, unknown>;
@@ -681,9 +698,9 @@ export class V4Service {
       const question = j.label === 'not_working' && !pickIdea ? (out?.question || `${j.track?.title ? `"${j.track.title}"` : 'This way'} has had ${j.track!.weeks} weeks of effort and the number has not moved. What else could reach the aim?`) : null;
       const v: Verdict = {
         id: today, date: today, label: j.label, reasons: j.reasons,
-        words: out?.words || codeWords(j.label, j.reasons, j.track, pickStep?.title ?? null),
-        push_first: { step: pickStep ? { id: pickStep.id, title: pickStep.title } : null, idea: pickIdea ? { id: pickIdea.id, text: pickIdea.text } : null, question, why: out?.why || (pickStep ? (pickStep.hard ? 'It is the hard part of the current stage.' : 'It is the next step of the current stage.') : '') },
-        track: j.track, judged_by: out ? 'opus' : 'code', at: this.now().toISOString(), rules_version: this.rules.version,
+        words: out?.words || codeWords(j.label, j.reasons, j.track, pickStep?.title ?? null, j.stale),
+        push_first: { step: pickStep ? { id: pickStep.id, title: pickStep.title, stage: pickStep.stage, later: !pickStep.current } : null, idea: pickIdea ? { id: pickIdea.id, text: pickIdea.text } : null, question, why: out?.why || (pickStep ? (!pickStep.current ? `No current stage has a hard step left; this hard step of "${pickStep.stage}" moves forward.` : pickStep.hard ? 'It is the hard part of the current stage.' : 'It is the next step of the current stage.') : '') },
+        track: j.track, stale: j.stale, judged_by: out ? 'opus' : 'code', at: this.now().toISOString(), rules_version: this.rules.version,
       };
       await this.store.saveReview(v);
       return v;
@@ -729,7 +746,7 @@ export class V4Service {
     const ideasNow = itemViews((await this.store.listVault()).filter(v => v.kind === 'idea'), path).filter(v => v.state === 'fits_now').slice(0, 3);
     const current = currentStages(path).map(st => {
       const next = nextStepOf(path, st.id);
-      return { track: st.track ? path.tracks.find(t => t.id === st.track)?.title ?? null : null, stage: { id: st.id, title: st.title, kind: st.kind, value: st.value, target: st.target, due: st.due }, next_step: next ? { id: next.id, title: next.title, hard: next.hard } : null };
+      return { track: st.track ? path.tracks.find(t => t.id === st.track)?.title ?? null : null, stage: { id: st.id, title: st.title, kind: st.kind, value: st.value, target: st.target, due: st.due }, next_step: next ? { id: next.id, title: next.title, hard: next.hard } : null, ...(next ? {} : { needs_next_step: true }) };
     });
     const quiet = s.tracking !== 'time';
     const weekday = WEEKDAYS[isoWeekday(today) - 1];
@@ -740,7 +757,7 @@ export class V4Service {
     const parts = [
       aim ? `Aim: ${aimSentence(aim, today, quiet)}` : 'No aim set yet: nothing counts toward the aim until there is one. set_aim first.',
       aim && !path.stages.length ? 'No path yet: set_path.' : '',
-      current.length ? `Next: ${current.map(c => c.next_step ? `"${c.next_step.title}"` : `"${c.stage.title}" has no open step`).join('; ')}.` : '',
+      current.length ? `Next: ${current.map(c => c.next_step ? `"${c.next_step.title}"` : `"${c.stage.title}" has no open step: ask the person what its next step is, then add it with set_path (or end the stage with edit_stage)`).join('; ')}.` : '',
       running.length ? `Running: ${running.map(r => `"${r.what}"`).join(', ')}.` : 'Nothing runs now.',
       `Today: ${todayEntries.length} entr${todayEntries.length === 1 ? 'y' : 'ies'}${todayEntries.length ? `, ${aimToday} toward the aim` : ''}.`,
       weekSentence(week),
@@ -797,8 +814,9 @@ function whereWords(v: ItemView) {
 }
 
 /** The verdict in plain words when no model answered (rules verdict.*). */
-function codeWords(label: Label, reasons: string[], track: Verdict['track'], step: string | null): string {
-  const first = step ? ` First: "${step}".` : '';
+function codeWords(label: Label, reasons: string[], track: Verdict['track'], step: string | null, stale: Verdict['stale'] = []): string {
+  const staleWords = stale.map(s => ` "${s.title}" ${s.why === 'overdue' ? 'is past its due date' : s.why === 'no_open_step' ? 'has no open step' : 'has only preparation left'}: it looks done or stale; stop it with a reason, reorder it, or name its next step.`).join('');
+  const first = `${staleWords}${step ? ` First: "${step}".` : ''}`;
   if (label === 'not_working') return `${track?.title ? `"${track.title}"` : 'The current way'} has had effort for ${track?.weeks} weeks and the number has not moved: it is not working yet. Try another way.${first}`;
   if (label === 'behind') {
     const why = reasons.map(r => ({ week_short: 'last week had fewer days toward the aim than the target', below_line: 'the number is below where it should be by now', stage_overdue: 'a current stage is past its due date' } as Record<string, string>)[r]).filter(Boolean).join('; ');

@@ -112,7 +112,13 @@ export function factsSentence(f: Facts): string {
 export const LABELS = ['on_track', 'behind', 'not_working'] as const;
 export type Label = (typeof LABELS)[number];
 
-export interface StepCandidate { id: string; title: string; stage: string; track: string | null; hard: boolean | null }
+/**
+ * An open step the verdict may push. current: in its track's current stage (else a later stage
+ * of the track: pushing it means moving it forward); next: the first open step of its stage.
+ */
+export interface StepCandidate { id: string; title: string; stage: string; stage_id: string; track: string | null; hard: boolean | null; current: boolean; next: boolean }
+/** A current stage that looks done or stale: overdue, or with no open step on the hard part, or with no open step at all. */
+export interface StaleStage { id: string; title: string; why: 'overdue' | 'no_hard_step' | 'no_open_step' }
 export interface IdeaCandidate { id: string; text: string; fit: string }
 
 export interface Judgement {
@@ -125,8 +131,10 @@ export interface Judgement {
   steps: StepCandidate[];
   /** not_working: ideas the model may offer instead (waiting for that track, or not placed). */
   ideas: IdeaCandidate[];
-  /** The pick when no model answers: the first candidate. */
+  /** The pick when no model answers (see pickFallback). */
   fallback_step: StepCandidate | null;
+  /** Current stages that look done or stale: the verdict may say "stop or reorder it". */
+  stale: StaleStage[];
 }
 
 /**
@@ -143,7 +151,8 @@ export function judge(o: {
   const firstWeek = addDays(thisWeek, -7 * s.not_working_weeks);
   const aimWeeks = Math.floor(daysBetween(weekStart(o.aimStart), thisWeek) / 7);
   const steps = stepCandidates(o.path);
-  const base = { steps, ideas: [] as IdeaCandidate[], fallback_step: steps[0] ?? null, track: null };
+  const stale = staleStages(o.path, o.today);
+  const base = { steps, ideas: [] as IdeaCandidate[], fallback_step: pickFallback(steps), track: null, stale };
 
   // ---- not working: effort every week, and nothing moved ----
   if (aimWeeks >= s.not_working_weeks) {
@@ -166,7 +175,7 @@ export function judge(o: {
       const ideas = o.vault.filter(v => v.kind === 'idea' && v.status === 'waiting' && (v.track === key && key !== null || itemState(v, o.path) === 'unplaced' || (v.stage && stageIds.has(v.stage))))
         .slice(0, 8).map(v => ({ id: v.id, text: v.text, fit: v.fit }));
       const trackSteps = steps.filter(x => x.track === key);
-      return { ...base, label: 'not_working', reasons: ['effort_without_outcome'], track: { id: key, title: track?.title ?? null, weeks: effortWeeks }, ideas, steps: trackSteps.length ? trackSteps : steps, fallback_step: trackSteps[0] ?? steps[0] ?? null };
+      return { ...base, label: 'not_working', reasons: ['effort_without_outcome'], track: { id: key, title: track?.title ?? null, weeks: effortWeeks }, ideas, steps: trackSteps.length ? trackSteps : steps, fallback_step: pickFallback(trackSteps.length ? trackSteps : steps) };
     }
   }
 
@@ -204,14 +213,45 @@ const movedSince = (progress: Progress[], from: string, about: (target: string) 
 };
 
 /**
- * The next step of each current stage (docs/path-tracks.md: a later step is never offered ahead
- * of an earlier undone one), hard ones first (rule method.hard_first).
+ * Every open step of each track: the current stage's open steps first, in path order, then the
+ * open steps of the track's later stages (current: false). The model sees them all, so it never
+ * says "the only open step" when a later stage holds hard steps.
  */
 export function stepCandidates(p: Path): StepCandidate[] {
   const out: StepCandidate[] = [];
-  for (const st of currentStages(p)) {
-    const s = nextStepOf(p, st.id);
-    if (s) out.push({ id: s.id, title: s.title, stage: st.title, track: st.track, hard: s.hard });
+  for (const key of trackKeys(p)) {
+    const stages = stagesOf(p, key).filter(s => isOpen(s.status));
+    stages.forEach((st, i) => {
+      const next = nextStepOf(p, st.id);
+      for (const s of p.steps.filter(x => x.stage === st.id && isOpen(x.status))) {
+        out.push({ id: s.id, title: s.title, stage: st.title, stage_id: st.id, track: st.track, hard: s.hard, current: i === 0, next: next?.id === s.id });
+      }
+    });
   }
-  return out.sort((a, b) => Number(b.hard === true) - Number(a.hard === true));
+  return out.slice(0, 40);
+}
+
+/**
+ * What to push when no model answers: the next step of a current stage (path order), hard
+ * ones first; when no current stage has a hard open step, a hard step of a later stage, moved
+ * forward (rule method.hard_first wins over the stage order).
+ */
+export function pickFallback(c: StepCandidate[]): StepCandidate | null {
+  const nexts = c.filter(x => x.current && x.next);
+  const hardNext = nexts.find(x => x.hard === true);
+  if (hardNext) return hardNext;
+  if (!c.some(x => x.current && x.hard === true)) {
+    const later = c.find(x => !x.current && x.hard === true);
+    if (later) return later;
+  }
+  return nexts[0] ?? c[0] ?? null;
+}
+
+/** Current stages that look done or stale. */
+export function staleStages(p: Path, today: string): StaleStage[] {
+  return currentStages(p).flatMap(st => {
+    const open = p.steps.filter(x => x.stage === st.id && isOpen(x.status));
+    const why: StaleStage['why'] | null = st.due && st.due < today ? 'overdue' : !open.length ? 'no_open_step' : open.every(x => x.hard === false) ? 'no_hard_step' : null;
+    return why ? [{ id: st.id, title: st.title, why }] : [];
+  });
 }

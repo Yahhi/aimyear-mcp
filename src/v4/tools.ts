@@ -151,12 +151,14 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
   t('edit_step', 'Change one step: a new title, doing, done (done_note says what came back: who answered, how many, what moved; recorded as a move toward the aim) or stopped (stop_reason required; replaced_by names the new step, or AimYear proposes one for Pro, or says to ask the person). Done and stopped steps stay as history.' + REVIEWED, {
     id: z.string().min(1).max(64), title: z.string().max(300).optional(), status: status.optional(),
     done_note: z.string().max(600).optional(), stop_reason: z.string().max(600).optional(), replaced_by: z.string().max(300).optional().describe('the step that replaces a stopped one'),
+    ended_on: date.optional().describe('with done or stopped: the day it ended, when earlier than today (carrying history over). The move is recorded on that day, or not at all when an entry already covers the step'),
   }, a => s.editStep(a));
 
   t('edit_stage', 'Change one stage: title, metric and target, due date, or finish it: done with done_note (what came back), or stopped with stop_reason. Its open steps end with it, with the reason recorded. AimYear proposes what replaces a stopped stage (Pro) or says to ask.' + REVIEWED, {
     id: z.string().min(1).max(64), title: z.string().max(200).optional(), status: status.optional(),
     done_note: z.string().max(600).optional(), stop_reason: z.string().max(600).optional(),
     metric: z.string().max(120).optional(), target: z.number().optional(), due: date.nullable().optional(),
+    ended_on: date.optional().describe('with done or stopped: the day it ended, when earlier than today'),
   }, a => s.editStage(a));
 
   t('record_progress', 'Record a value of the aim\'s metric (target "aim", the default) or of a countable stage (its id), on a date (default today), with a note of what moved it ("Joey paid $100"). One value per date; sending it again corrects it. A countable stage that reaches its target is done. For a done aim: 1 when done.' + REVIEWED, {
