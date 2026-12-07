@@ -2,6 +2,11 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+Gift refunds during a redeem (no MCP change, the version stays 0.18.0): a refund that lands
+while the same code is being redeemed now wins. The code stays refunded and the Pro just
+granted is taken back; `POST /gift/redeem` answers `refunded` (or `busy`, when a newer claim
+took the code after the 2-minute lease).
+
 0.18.0 (v4): the free first week, the onboarding's "before", the day-7 review, and the same
 answer for the same entry (rules 2026-12-08.1).
 - **The free first week** (docs/pricing.md, 2026-12-08): the first aim saved with the app's
