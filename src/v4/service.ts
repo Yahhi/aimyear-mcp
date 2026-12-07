@@ -14,7 +14,8 @@ import { weekFacts, weekSentence } from './days.js';
 import { reasoned, type ProCheck, type ReasonedResult } from './pro-line.js';
 import { resolveStyle, type StyleSource } from './styles.js';
 import type { V4Store } from './store.js';
-import { isOpen, WEEKDAYS, type Area, type DayLevel, type DayShape, type Entry, type Path, type Progress, type ShapeBlock, type Stage, type Status, type Step, type Tracking, type V4Aim, type V4Settings, type VaultItem, type VaultKind, type IdeaStatus, type Weekday } from './types.js';
+import { isOpen, WEEKDAYS, type Area, type DayLevel, type DayShape, type Entry, type Path, type Progress, type ShapeBlock, type Stage, type Status, type Step, type Tracking, type V4Aim, type V4Settings, type VaultItem, type VaultKind, type IdeaStatus, type Verdict, type Weekday } from './types.js';
+import { factsSentence, judge, periodFacts, periodRange, type Label, type Period } from './review.js';
 import { aboutPerson, currentStageIds, itemViews, matches, needsPlacing, nowFitText, quote, type ItemView } from './vault.js';
 
 export interface ServiceDeps {
@@ -636,6 +637,80 @@ export class V4Service {
     return done(`Forgotten: ${quote(item.text)}.${item.kind === 'idea' ? ' (To keep an idea as history instead, edit_memory status let_go.)' : ''}`, { forgotten: id });
   }
 
+  // ---------- the verdict and the review (step 4) ----------
+
+  /** The local date the aim started: when it was set, else today. */
+  private aimStart(aim: V4Aim, tz: string, today: string) {
+    return aim.set_at ? localDate(new Date(aim.set_at), tz) : today;
+  }
+
+  /**
+   * The verdict (Pro): the label from facts in code (src/v4/review.ts), the words and the pick
+   * from the strongest model, checked against the candidates. Once a day: get_brief reuses the
+   * day's stored verdict; get_review (fresh) makes a new one.
+   */
+  private async verdict(s: V4Settings, today: string, fresh: boolean): Promise<ReasonedResult<Verdict | null>> {
+    return reasoned(this.deps.isPro, this.store.uid, 'verdict', async () => {
+      const aim = await this.store.getAim();
+      if (!aim) return null;
+      if (!fresh) { const cached = await this.store.getReview(today); if (cached) return cached; }
+      const weeks = this.rules.settings.not_working_weeks;
+      const [path, entries, progress, vault, style] = await Promise.all([
+        this.store.getPath(), this.store.listEntries(addDays(weekStart(today), -7 * (weeks + 1)), today), this.store.listProgress(), this.store.listVault(),
+        resolveStyle(s.style, this.deps.styles ?? null, this.rules, !!this.deps.stylesEnabled),
+      ]);
+      const aimStart = this.aimStart(aim, s.timezone, today);
+      const j = judge({ today, tz: s.timezone, aim, aimStart, path, entries, progress, vault, weeklyTarget: s.weekly_target, settings: this.rules.settings });
+      const facts = periodFacts({ period: 'week', date: today, today, tz: s.timezone, aim, path, entries, progress, weeklyTarget: s.weekly_target, minSession: this.rules.settings.min_session_minutes, quiet: true, aimStart });
+      const ruleId = `verdict.${j.label}`;
+      const out = await this.gate.reason({
+        uid: this.store.uid, tool: 'get_review', what: 'verdict', tier: 'opus', style,
+        task: `Write the verdict for today. The label is decided already, by rule ${ruleId}: "${j.label}" (reasons: ${j.reasons.join(', ')}). Do not change it. "words": two or three plain sentences to the person: the label in words, the facts behind it, and what to push first (rule verdict.push_first). Never praise hours; speak in days, entries, steps and the number. "step_id": for on_track and behind, the id of one step from "steps" (for behind, the one that would move the number most); for not_working, a step only if no idea fits. "idea_id": for not_working, one idea from "ideas" that tries another way, or null. "question": for not_working with no fitting idea, the one question to ask the person; else "". "why": one short line on why that first.`,
+        input: { label: j.label, reasons: j.reasons, track: j.track, aim: { title: aim.title, kind: aim.kind, metric: aim.metric ?? null, value: aim.value ?? aim.baseline ?? null, target: aim.target ?? null, deadline: aim.deadline }, this_week: facts, steps: j.steps, ideas: j.ideas, stopped_recently: facts.steps_stopped },
+        schema: { type: 'object', additionalProperties: false, required: ['words', 'step_id', 'idea_id', 'question', 'why'], properties: { words: { type: 'string' }, step_id: { type: ['string', 'null'] }, idea_id: { type: ['string', 'null'] }, question: { type: 'string' }, why: { type: 'string' } } },
+        parse: x => {
+          const o = x as Record<string, unknown>;
+          return o && typeof o.words === 'string' && typeof o.why === 'string' ? { words: o.words.trim().slice(0, 800), step_id: typeof o.step_id === 'string' ? o.step_id : null, idea_id: typeof o.idea_id === 'string' ? o.idea_id : null, question: typeof o.question === 'string' ? o.question.trim().slice(0, 300) : '', why: o.why.trim().slice(0, 300) } : null;
+        },
+      });
+      // Only candidates count: a step or an idea the model made up is dropped.
+      const step = out?.step_id ? j.steps.find(x => x.id === out.step_id) ?? null : null;
+      const idea = out?.idea_id && j.label === 'not_working' ? j.ideas.find(x => x.id === out.idea_id) ?? null : null;
+      const pickStep = step ?? (j.label === 'not_working' && (idea || out?.question) ? null : j.fallback_step);
+      const pickIdea = j.label === 'not_working' ? idea ?? (out ? null : j.ideas[0] ?? null) : null;
+      const question = j.label === 'not_working' && !pickIdea ? (out?.question || `${j.track?.title ? `"${j.track.title}"` : 'This way'} has had ${j.track!.weeks} weeks of effort and the number has not moved. What else could reach the aim?`) : null;
+      const v: Verdict = {
+        id: today, date: today, label: j.label, reasons: j.reasons,
+        words: out?.words || codeWords(j.label, j.reasons, j.track, pickStep?.title ?? null),
+        push_first: { step: pickStep ? { id: pickStep.id, title: pickStep.title } : null, idea: pickIdea ? { id: pickIdea.id, text: pickIdea.text } : null, question, why: out?.why || (pickStep ? (pickStep.hard ? 'It is the hard part of the current stage.' : 'It is the next step of the current stage.') : '') },
+        track: j.track, judged_by: out ? 'opus' : 'code', at: this.now().toISOString(), rules_version: this.rules.version,
+      };
+      await this.store.saveReview(v);
+      return v;
+    });
+  }
+
+  /** Facts of a day, a week or a month (free), then the verdict and what to push first (Pro). */
+  async getReview(a: { period?: Period; date?: string }): Promise<Reply> {
+    const s = await this.settings();
+    const today = localDate(this.now(), s.timezone);
+    const period = a.period ?? 'week';
+    const date = a.date ?? today;
+    if (!isValidDate(date) || date > today) return needsChanges([{ field: 'date', problem: 'date is YYYY-MM-DD, today or earlier.', example: today }]);
+    const { from, to } = periodRange(period, date);
+    const [aim, path, entries, progress] = await Promise.all([
+      this.store.getAim(), this.store.getPath(), this.store.listEntries(addDays(weekStart(from), -1), to), this.store.listProgress(),
+    ]);
+    const quiet = s.tracking !== 'time';
+    const facts = periodFacts({ period, date, today, tz: s.timezone, aim, path, entries, progress, weeklyTarget: s.weekly_target, minSession: this.rules.settings.min_session_minutes, quiet, aimStart: aim ? this.aimStart(aim, s.timezone, today) : null });
+    const v = await this.verdict(s, today, true);
+    if (v.available && v.value && period === 'week' && to >= today) await this.store.saveReview({ ...v.value, id: `week-${from}` });
+    const verdictWords = v.available ? (v.value ? ` ${v.value.words}` : ' No verdict without an aim.') : ' The verdict and what to push first come with Pro.';
+    return done(`${factsSentence(facts)}${verdictWords}`, {
+      facts, verdict: v.available ? v.value : null, ...(v.available ? {} : { pro_required: true, feature: 'verdict' }), ...(quiet ? { quiet_numbers: true } : {}),
+    });
+  }
+
   // ---------- the brief ----------
 
   /**
@@ -660,7 +735,7 @@ export class V4Service {
     const weekday = WEEKDAYS[isoWeekday(today) - 1];
     const usual = (weekShape?.blocks ?? []).filter(b => b.days.includes(weekday)).map(({ days: _d, ...b }) => b);
     const running = timer.running.map(r => ({ ...r, ...(quiet ? {} : { minutes_so_far: Math.max(0, Math.round((now.getTime() - Date.parse(r.started_at)) / 60_000)) }) }));
-    const verdict = await reasoned(this.deps.isPro, this.store.uid, 'verdict', async () => null);
+    const verdict = await this.verdict(s, today, false);
     const aimToday = todayEntries.filter(e => e.toward_aim).length;
     const parts = [
       aim ? `Aim: ${aimSentence(aim, today, quiet)}` : 'No aim set yet: nothing counts toward the aim until there is one. set_aim first.',
@@ -669,6 +744,7 @@ export class V4Service {
       running.length ? `Running: ${running.map(r => `"${r.what}"`).join(', ')}.` : 'Nothing runs now.',
       `Today: ${todayEntries.length} entr${todayEntries.length === 1 ? 'y' : 'ies'}${todayEntries.length ? `, ${aimToday} toward the aim` : ''}.`,
       weekSentence(week),
+      verdict.available && verdict.value ? verdict.value.words : '',
       ideasNow.length ? `${ideasNow.length === 1 ? 'An idea fits' : `${ideasNow.length} ideas fit`} the current stage: ${ideasNow.map(v => quote(v.text, 60)).join('; ')}.` : '',
       dayShape?.level && dayShape.level !== 'usual' ? `Today is marked ${dayShape.level}.` : '',
     ].filter(Boolean);
@@ -681,9 +757,10 @@ export class V4Service {
       today_entries: todayEntries.map(e => view(e, quiet)),
       week,
       shape: { usual_today: usual, today: dayShape ? { level: dayShape.level, blocks: dayShape.blocks } : null, week_described: !!weekShape },
-      // Step 4: the verdict and what to push first (Pro). Until then, null.
-      verdict: verdict.available ? verdict.value : null,
-      push_first: null,
+      // The verdict and what to push first (Pro): today's stored verdict, made once a day.
+      verdict: verdict.available && verdict.value ? { label: verdict.value.label, words: verdict.value.words, reasons: verdict.value.reasons, track: verdict.value.track, date: verdict.value.date } : null,
+      push_first: verdict.available && verdict.value ? verdict.value.push_first : null,
+      ...(verdict.available ? {} : { pro_required: ['verdict', 'push_first'] }),
       ...(quiet ? { quiet_numbers: true } : {}),
     });
   }
@@ -717,4 +794,15 @@ function whereWords(v: ItemView) {
   if (v.state === 'waiting' && v.stage) return `It comes up when "${v.stage.title}" is the current stage${v.track ? ` of ${v.track.title}` : ''}.`;
   if (v.state === 'waiting' && v.track) return `It waits in the track ${v.track.title}.`;
   return '';
+}
+
+/** The verdict in plain words when no model answered (rules verdict.*). */
+function codeWords(label: Label, reasons: string[], track: Verdict['track'], step: string | null): string {
+  const first = step ? ` First: "${step}".` : '';
+  if (label === 'not_working') return `${track?.title ? `"${track.title}"` : 'The current way'} has had effort for ${track?.weeks} weeks and the number has not moved: it is not working yet. Try another way.${first}`;
+  if (label === 'behind') {
+    const why = reasons.map(r => ({ week_short: 'last week had fewer days toward the aim than the target', below_line: 'the number is below where it should be by now', stage_overdue: 'a current stage is past its due date' } as Record<string, string>)[r]).filter(Boolean).join('; ');
+    return `Behind: ${why}.${first}`;
+  }
+  return `On track${reasons.includes('too_early') ? ' (the first week: not enough record to judge yet)' : ''}.${first}`;
 }

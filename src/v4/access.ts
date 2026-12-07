@@ -9,7 +9,7 @@ const read: Entry = { level: 'auth', why: 'reads the signed-in person\'s private
 const write: Entry = { level: 'auth', why: 'changes the signed-in person\'s data, after the gate\'s review' };
 
 export const V4_TOOLS: Record<string, Entry> = {
-  get_brief: read,
+  get_brief: read, get_review: read,
   add_entry: write, list_entries: read, edit_entry: write, delete_entry: write,
   start_work: write, stop_work: write,
   describe_week: write, describe_day: write,

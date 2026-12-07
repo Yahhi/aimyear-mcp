@@ -12,6 +12,8 @@ max_steps_per_stage: 20
 weekly_target_default: 4
 weekly_target_min: 1
 weekly_target_max: 7
+not_working_weeks: 3
+behind_margin: 0.1
 ---
 # AimYear rules
 
@@ -392,6 +394,49 @@ A day toward the aim is a local day with at least one entry judged toward the ai
 or a session of `min_session_minutes` or more. A move and a session count the same; minutes
 never add weight. A session across midnight counts on both days. A running session counts
 when it is stopped.
+
+## The verdict
+
+The verdict says whether the way is working, once a day and on demand. Its label comes from
+the rules below, in code, from facts only; the model writes the words and picks the step or
+the alternative from the candidates it is given. The verdict and what to push first are Pro
+(rule answer.free_line); the facts behind them are free.
+
+### verdict.not_working
+level: code
+adjustable: no
+
+A track (or the whole path, without tracks) is not working when each of the last
+`not_working_weeks` full weeks had a day of effort on it and nothing moved in that time: no
+value of the aim or of the track's stages went up, and no stage of the track was done. Effort
+on a track is an entry toward the aim on one of its steps; with one track or none, every entry
+toward the aim. The answer names the track and offers an alternative from the vault (an idea
+that waits for that track or is not placed), or the question to ask.
+
+### verdict.behind
+level: code
+adjustable: no
+
+Behind, when it is not "not working" and one of these holds: last full week had fewer days
+toward the aim than the weekly target; the aim's number is below the straight line from where
+it started to the target at the deadline by more than `behind_margin` of the way; or a current
+stage is past its due date. The answer names the one open step that would move the number
+most.
+
+### verdict.on_track
+level: code
+adjustable: no
+
+On track otherwise, including the first week of an aim, when there is not enough record to
+judge. Say what holds it up, plainly, without praise for hours.
+
+### verdict.push_first
+level: model
+adjustable: emphasis
+
+What to push first: one open step of a current stage, on the hard part (rule
+method.hard_first); for "behind", the step that moves the number most; for "not working", the
+alternative or the question. One short why, from the facts.
 
 ## What the reviewer answers
 

@@ -13,6 +13,7 @@
  *   {root}/users/{uid}/vault/{id}        VaultItem: ideas, people, decisions, notes
  *   {root}/users/{uid}/entries/{id}      Entry
  *   {root}/users/{uid}/timer/main        Timer
+ *   {root}/users/{uid}/reviews/{id}      Verdict: the day's (id = date) and the week's (week-<monday>)
  *   {root}/users/{uid}/shape/week        WeekShape
  *   {root}/users/{uid}/day_shapes/{date} DayShape
  *   {root}/gate_log/{id}                 every gate decision (src/v4/gate/log.ts)
@@ -20,7 +21,7 @@
  */
 import type { Firestore } from 'firebase-admin/firestore';
 import type { StyleSource, StyleDoc } from './styles.js';
-import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Timer, type V4Aim, type V4Settings, type V4Step, type VaultItem, type WeekShape } from './types.js';
+import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Timer, type V4Aim, type V4Settings, type V4Step, type VaultItem, type Verdict, type WeekShape } from './types.js';
 import { openStepsForJudging } from './path.js';
 
 export const v4Root = (env: NodeJS.ProcessEnv = process.env) => (env.AIMYEAR_V4_ROOT ?? 'v4/main').replace(/^\/+|\/+$/g, '');
@@ -53,6 +54,8 @@ export interface V4Store {
   startSession(s: RunningSession, now: string): Promise<{ started: boolean; session: RunningSession }>;
   /** Removes a running session and saves its entry (or nothing, under the minimum) in one step. false: it no longer runs. */
   stopSession(id: string, entry: Entry | null, now: string): Promise<boolean>;
+  getReview(id: string): Promise<Verdict | null>;
+  saveReview(v: Verdict): Promise<void>;
   getWeekShape(): Promise<WeekShape | null>;
   saveWeekShape(w: WeekShape): Promise<void>;
   getDayShape(date: string): Promise<DayShape | null>;
@@ -116,6 +119,8 @@ export class FirestoreV4Store implements V4Store {
       return true;
     });
   }
+  async getReview(id: string) { return ((await this.one<Verdict>('reviews', id).get()).data() ?? null); }
+  async saveReview(v: Verdict) { await this.one('reviews', v.id).set(plain(v)); }
   async getWeekShape() { return ((await this.one<WeekShape>('shape', 'week').get()).data() ?? null); }
   async saveWeekShape(w: WeekShape) { await this.one('shape', 'week').set(plain(w)); }
   async getDayShape(date: string) { return ((await this.one<DayShape>('day_shapes', date).get()).data() ?? null); }

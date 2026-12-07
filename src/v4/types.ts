@@ -162,3 +162,25 @@ export interface VaultItem {
   created_at: string;
   updated_at: string;
 }
+
+/** v4/.../users/{uid}/reviews/{id}: a stored verdict; id is the date (the day's verdict) or week-<monday>. */
+export interface Verdict {
+  id: string;
+  date: string;
+  label: 'on_track' | 'behind' | 'not_working';
+  /** Codes from src/v4/review.ts judge(). */
+  reasons: string[];
+  /** The model's words (or plain words from code when no model answered). */
+  words: string;
+  push_first: {
+    step: { id: string; title: string } | null;
+    idea: { id: string; text: string } | null;
+    /** not_working with no idea to offer: the question to ask the person. */
+    question: string | null;
+    why: string;
+  };
+  track: { id: string | null; title: string | null; weeks: number } | null;
+  judged_by: 'opus' | 'code';
+  at: string;
+  rules_version: string;
+}

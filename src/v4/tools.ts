@@ -9,11 +9,12 @@ import * as problems from '../problems.js';
 import { REVIEWED } from './envelope.js';
 import { V4_TOOLS } from './access.js';
 import type { V4Service } from './service.js';
+import { PERIODS } from './review.js';
 import { AREAS, DAY_LEVELS, IDEA_STATUSES, TRACKINGS, VAULT_KINDS, VAULT_SOURCES, WEEKDAYS } from './types.js';
 
 export const V4_INSTRUCTIONS = `AimYear keeps one person's big aim for the year and an honest record of what moved toward it. Every tool acts as the signed-in person.
 
-Start every chat with get_brief and say its speak line: the aim and its number, the next step of each current stage, what runs, today's entries, and the days toward the aim this week against the weekly target (the number AimYear leads with, not a streak).\n\nThe aim and the path: one big aim (set_aim; it asks one question at a time until the aim is countable and within 12 months). The path (get_path / set_path) has up to 3 tracks, each with ordered stages and concrete steps; hard first. Nothing ends silently: a step or stage ends done with a done_note (what came back) or stopped with a stop_reason (edit_step / edit_stage). record_progress records the aim's number when it moves.\n\nThe aim vault: when an idea, a person, a decision or a note about the aim comes up, remember it right away; recall finds it again (\"what did we say to Prisma?\"). Ideas that fit the current stage come back in get_brief: offer to turn one into a step.
+Call get_brief first, at the start of every chat, before anything else, and say its speak line: the aim and its number, the verdict and what to push first (push the step it names before anything else), the next step of each current stage, what runs, today's entries, and the days toward the aim this week against the weekly target (the number AimYear leads with, not a streak).\n\nThe aim and the path: one big aim (set_aim; it asks one question at a time until the aim is countable and within 12 months). The path (get_path / set_path) has up to 3 tracks, each with ordered stages and concrete steps; hard first. Nothing ends silently: a step or stage ends done with a done_note (what came back) or stopped with a stop_reason (edit_step / edit_stage). record_progress records the aim's number when it moves.\n\nThe aim vault: when an idea, a person, a decision or a note about the aim comes up, remember it right away; recall finds it again (\"what did we say to Prisma?\"). Ideas that fit the current stage come back in get_brief: offer to turn one into a step.
 
 The record: an entry is one fact of work that already happened. A move (add_entry without minutes) and a session (start_work → stop_work, or add_entry with minutes) count the same; minutes never add weight. Say what changed: who, how many, what came back ("emailed 3 founders about a pilot; 1 replied"), not "worked on marketing". AimYear's reviewer judges each entry: toward the aim or not, the hard part or not. If the person disagrees, correct it with edit_entry (toward_aim, hard); the correction is kept. Start or stop the timer only when the person asks; recording past work with add_entry is always fine. A session under 2 minutes is an accidental start and is not recorded.
 
@@ -36,7 +37,7 @@ const KINDS: Record<string, Kind> = {
   edit_entry: 'idempotent', set_settings: 'idempotent', describe_week: 'destructive', describe_day: 'idempotent',
   delete_entry: 'destructive',
   get_path: 'read', set_aim: 'idempotent', set_path: 'destructive', edit_step: 'write', edit_stage: 'write', record_progress: 'idempotent',
-  recall: 'read', remember: 'write', edit_memory: 'idempotent', forget: 'destructive',
+  get_review: 'read', recall: 'read', remember: 'write', edit_memory: 'idempotent', forget: 'destructive',
 };
 const titleOf = (name: string) => name.split('_').map((w, i) => i === 0 ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
 const annotations = (name: string) => {
@@ -64,7 +65,7 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
   };
   const s = svc as V4Service;
 
-  t('get_brief', 'Call at the start of every chat. The facts for now: the aim, what runs, today\'s entries, days toward the aim this week against the weekly target (a move and a session count the same), and the week\'s shape for today. Say its speak line.', {}, () => s.getBrief());
+  t('get_brief', 'Call first, at the start of every chat. The aim and its number, the verdict (on_track, behind or not_working) and what to push first and why (Pro), the next step of each current stage, ideas that fit now, what runs, today\'s entries, days toward the aim this week against the weekly target (a move and a session count the same), and the week\'s shape for today. Say its speak line.', {}, () => s.getBrief());
 
   t('add_entry', 'Record one fact of work that already happened: a move (no minutes) or past work with its minutes. Say what changed: who, how many, what came back. AimYear judges whether it is toward the aim and the hard part; correct that with edit_entry if the person disagrees. Not for plans or ideas.' + REVIEWED, {
     what: z.string().max(1000).describe('what was done and what changed, e.g. "emailed 3 founders from the waitlist about a pilot; 1 replied"'),
@@ -180,6 +181,11 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
   }, a => s.editMemory(a));
 
   t('forget', 'Delete one vault item for good. To keep an idea as history instead, use edit_memory status let_go.', { id: z.string().min(1).max(64) }, a => s.forget(a.id));
+
+  // ---- the review (step 4) ----
+  t('get_review', 'A day, a week (default) or a month: the facts (days toward the aim against the weekly target, entries toward the aim, how many on the hard part, steps done and stopped, stages and their values, how the number moved), then the verdict: on_track, behind (with the step that would move the number most) or not_working (this way has had weeks of effort and no outcome: an alternative from the vault, or the question to ask), and what to push first. The facts are free; the verdict and push_first are Pro.', {
+    period: z.enum(PERIODS).optional(), date: date.optional().describe('a date in the period; default today'),
+  }, a => s.getReview(a));
 
   // ---- feedback to the maintainers (src/problems.ts), the same tool as the current service ----
   server.registerTool(problems.FEEDBACK_TOOL, {

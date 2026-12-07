@@ -32,6 +32,8 @@ export interface Settings {
   max_tracks: number;
   max_stages_per_track: number;
   max_steps_per_stage: number;
+  not_working_weeks: number;
+  behind_margin: number;
 }
 
 export interface RuleBook {
@@ -44,7 +46,7 @@ export interface RuleBook {
   rule(id: string): Rule;
 }
 
-const NUMERIC: (keyof Settings)[] = ['jev_min_confidence', 'min_session_minutes', 'max_entry_minutes', 'min_entry_chars', 'max_entry_chars', 'weekly_target_default', 'weekly_target_min', 'weekly_target_max', 'aim_horizon_days', 'max_tracks', 'max_stages_per_track', 'max_steps_per_stage'];
+const NUMERIC: (keyof Settings)[] = ['jev_min_confidence', 'min_session_minutes', 'max_entry_minutes', 'min_entry_chars', 'max_entry_chars', 'weekly_target_default', 'weekly_target_min', 'weekly_target_max', 'aim_horizon_days', 'max_tracks', 'max_stages_per_track', 'max_steps_per_stage', 'not_working_weeks', 'behind_margin'];
 
 export function parseRules(text: string): RuleBook {
   const fm = /^---\n([\s\S]*?)\n---\n/.exec(text);

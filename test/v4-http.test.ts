@@ -37,7 +37,7 @@ test('tools/list without a token: exactly the v4 tools, no old names, each descr
       assert.match(tools.find(t => t.name === name)!.description, /can still come back as needs_changes .* or refused/, name);
     }
     const init = await rpc(`${s.url}/mcp`, call(2, 'initialize', INIT));
-    assert.match(init.json.result.instructions, /Start every chat with get_brief/);
+    assert.match(init.json.result.instructions, /Call get_brief first, at the start of every chat/);
     assert.ok(Object.keys(OLD_TOOLS).length > 0);
   } finally { await s.close(); }
 });

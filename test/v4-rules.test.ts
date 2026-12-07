@@ -35,7 +35,7 @@ test('every rule id the v4 code cites is in the rules file', () => {
 
 test('the parser refuses a broken file instead of starting with half the rules', () => {
   assert.throws(() => parseRules('# no settings'), /settings block/);
-  const head = '---\nversion: 1\njev_min_confidence: 0.8\nmin_session_minutes: 2\nmax_entry_minutes: 9\nmin_entry_chars: 1\nmax_entry_chars: 9\nweekly_target_default: 4\nweekly_target_min: 1\nweekly_target_max: 7\naim_horizon_days: 366\nmax_tracks: 3\nmax_stages_per_track: 6\nmax_steps_per_stage: 20\n---\n';
+  const head = '---\nversion: 1\njev_min_confidence: 0.8\nmin_session_minutes: 2\nmax_entry_minutes: 9\nmin_entry_chars: 1\nmax_entry_chars: 9\nweekly_target_default: 4\nweekly_target_min: 1\nweekly_target_max: 7\naim_horizon_days: 366\nmax_tracks: 3\nmax_stages_per_track: 6\nmax_steps_per_stage: 20\nnot_working_weeks: 3\nbehind_margin: 0.1\n---\n';
   assert.throws(() => parseRules(`${head}### a.b\nlevel: sometimes\nadjustable: no\n\nx`), /level must be/);
   assert.throws(() => parseRules(`${head}### a.b\nlevel: jev\nadjustable: no\nask: boolean\n\nx`), /needs yes: and no:/);
   assert.throws(() => parseRules(`${head}### a.b\nlevel: code\nadjustable: no\n\nx\n### a.b\nlevel: code\nadjustable: no\n\ny`), /duplicate/);
