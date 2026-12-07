@@ -84,6 +84,8 @@ let outbox: Outbox | null = null;
 export function useOutbox(o: Outbox | null) { outbox = o; }
 
 const KNOWN = new Set(Object.keys(TOOLS));
+/** Another tool surface on the same outbox (the v4 service, src/v4/access.ts) adds its names here. */
+export function knowTools(names: string[]) { for (const n of names) KNOWN.add(n); }
 
 /** Bounded: a slow or failed write never holds the answer, and never fails it. */
 async function put(item: OutboxItem): Promise<boolean> {

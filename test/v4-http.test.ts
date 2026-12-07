@@ -1,0 +1,73 @@
+/** The v4 service over HTTP: its own tool surface, the sign-in gate, the envelope through MCP. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import { createV4App } from '../src/v4/http.js';
+import { V4_TOOLS } from '../src/v4/access.js';
+import { FirestoreOAuthProvider } from '../src/oauth.js';
+import { TOOLS as OLD_TOOLS } from '../src/access.js';
+import { call, INIT, rpc } from './helpers.js';
+import { setup, sureJev } from './v4-fakes.js';
+
+async function start() {
+  const { svc, store } = setup({ jev: sureJev() });
+  let server!: Server;
+  await new Promise<void>(resolve => {
+    const app = createV4App({ tokens: new Map([['tok', 'u1']]), baseUrl: new URL('http://localhost:1'), provider: new FirestoreOAuthProvider(new URL('http://localhost:1/mcp'), {} as any), serviceFor: () => svc });
+    server = app.listen(0, () => resolve());
+  });
+  const url = `http://localhost:${(server.address() as AddressInfo).port}`;
+  return { url, store, close: () => new Promise<void>(r => server.close(() => r())) };
+}
+
+test('tools/list without a token: exactly the v4 tools, no old names, each described and annotated', async () => {
+  const s = await start();
+  try {
+    const r = await rpc(`${s.url}/mcp`, call(1, 'tools/list'));
+    assert.equal(r.status, 200);
+    const tools = r.json.result.tools as { name: string; description: string; annotations: any }[];
+    assert.deepEqual(tools.map(t => t.name).sort(), Object.keys(V4_TOOLS).sort());
+    for (const t of tools) {
+      assert.ok(!['add_move', 'start_session', 'get_now', 'add_session'].includes(t.name), `${t.name} is an old name`);
+      assert.ok(t.annotations?.title, `${t.name} has no annotations`);
+    }
+    // Write tools say the model can refuse a well-formed request.
+    for (const name of ['add_entry', 'stop_work', 'start_work', 'edit_entry', 'describe_week', 'describe_day', 'set_settings']) {
+      assert.match(tools.find(t => t.name === name)!.description, /can still come back as needs_changes .* or refused/, name);
+    }
+    const init = await rpc(`${s.url}/mcp`, call(2, 'initialize', INIT));
+    assert.match(init.json.result.instructions, /Start every chat with get_brief/);
+    assert.ok(Object.keys(OLD_TOOLS).length > 0);
+  } finally { await s.close(); }
+});
+
+test('tools/call needs a sign-in; with a token, add_entry answers with the envelope through MCP', async () => {
+  const s = await start();
+  try {
+    const anon = await rpc(`${s.url}/mcp`, call(1, 'tools/call', { name: 'get_brief', arguments: {} }));
+    assert.equal(anon.status, 401);
+    assert.match(anon.headers.get('www-authenticate') ?? '', /resource_metadata=/);
+    const auth = { Authorization: 'Bearer tok' };
+    const add = await rpc(`${s.url}/mcp`, call(2, 'tools/call', { name: 'add_entry', arguments: { what: 'Sent the pilot offer to 3 companies; 1 replied' } }), auth);
+    const body = JSON.parse(add.json.result.content[0].text);
+    assert.equal(body.result, 'done');
+    assert.equal(body.entry.toward_aim, true);
+    assert.equal(s.store.entries.size, 1);
+    const vague = await rpc(`${s.url}/mcp`, call(3, 'tools/call', { name: 'add_entry', arguments: { what: 'x' } }), auth);
+    assert.equal(JSON.parse(vague.json.result.content[0].text).result, 'needs_changes');
+    assert.notEqual(vague.json.result.isError, true, 'needs_changes is an answer, not a tool failure');
+    const brief = await rpc(`${s.url}/mcp`, call(4, 'tools/call', { name: 'get_brief', arguments: {} }), auth);
+    assert.match(JSON.parse(brief.json.result.content[0].text).speak, /1 of 4 days toward the aim this week/);
+  } finally { await s.close(); }
+});
+
+test('health names the version and the rules version', async () => {
+  const s = await start();
+  try {
+    const r = await fetch(`${s.url}/health`).then(x => x.json()) as any;
+    assert.equal(r.ok, true);
+    assert.match(r.version, /-v4\./);
+    assert.match(r.rules, /^2026-12-07\.1\+/);
+  } finally { await s.close(); }
+});

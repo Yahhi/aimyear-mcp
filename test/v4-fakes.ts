@@ -1,0 +1,113 @@
+/** In-memory stand-ins for the v4 tests: the store, JEV and the Claude reviewer. No network, no Firestore. */
+import { Gate } from '../src/v4/gate/gate.js';
+import type { Answer, Decider, Decision, Questions } from '../src/v4/gate/jev.js';
+import type { ModelAnswer, ModelCall, Reviewer } from '../src/v4/gate/claude.js';
+import { MemoryGateLog } from '../src/v4/gate/log.js';
+import { rules } from '../src/v4/rules.js';
+import { V4Service } from '../src/v4/service.js';
+import { EMPTY_TIMER, type V4Store } from '../src/v4/store.js';
+import type { DayShape, Entry, RunningSession, Timer, V4Aim, V4Settings, V4Step, WeekShape } from '../src/v4/types.js';
+import type { StyleDoc, StyleSource } from '../src/v4/styles.js';
+
+export class MemoryV4Store implements V4Store {
+  readonly uid = 'u1';
+  settings: V4Settings | null = null;
+  aim: V4Aim | null = null;
+  steps: V4Step[] = [];
+  entries = new Map<string, Entry>();
+  timer: Timer = EMPTY_TIMER();
+  week: WeekShape | null = null;
+  days = new Map<string, DayShape>();
+  writes = 0;
+  async getSettings() { return structuredClone(this.settings); }
+  async saveSettings(s: V4Settings) { this.settings = structuredClone(s); this.writes++; }
+  async getAim() { return structuredClone(this.aim); }
+  async getOpenSteps() { return this.steps.filter(s => s.status === 'todo' || s.status === 'doing').map(s => ({ ...s })); }
+  async getEntry(id: string) { const e = this.entries.get(id); return e ? structuredClone(e) : null; }
+  async saveEntry(e: Entry) { this.entries.set(e.id, structuredClone(e)); this.writes++; }
+  async deleteEntry(id: string) { this.entries.delete(id); this.writes++; }
+  async listEntries(from: string, to: string) { return [...this.entries.values()].filter(e => e.date >= from && e.date <= to).sort((a, b) => a.at.localeCompare(b.at)).map(e => structuredClone(e)); }
+  async getTimer() { return structuredClone(this.timer); }
+  async startSession(s: RunningSession, now: string) {
+    const same = this.timer.running.find(r => r.what.toLowerCase() === s.what.toLowerCase());
+    if (same) return { started: false, session: structuredClone(same) };
+    this.timer = { running: [...this.timer.running, structuredClone(s)], started_at: this.timer.started_at ?? s.started_at, updated_at: now };
+    this.writes++;
+    return { started: true, session: s };
+  }
+  async stopSession(id: string, entry: Entry | null, now: string) {
+    if (!this.timer.running.some(r => r.id === id)) return false;
+    const running = this.timer.running.filter(r => r.id !== id);
+    this.timer = { running, started_at: running.length ? this.timer.started_at : null, updated_at: now };
+    if (entry) this.entries.set(entry.id, structuredClone(entry));
+    this.writes++;
+    return true;
+  }
+  async getWeekShape() { return structuredClone(this.week); }
+  async saveWeekShape(w: WeekShape) { this.week = structuredClone(w); this.writes++; }
+  async getDayShape(date: string) { const d = this.days.get(date); return d ? structuredClone(d) : null; }
+  async saveDayShape(d: DayShape) { this.days.set(d.date, structuredClone(d)); this.writes++; }
+}
+
+/** JEV that answers from a function of the questions; records what it was asked. */
+export class FakeJev implements Decider {
+  readonly model = 'jev-fake';
+  calls: { state: unknown; questions: Questions }[] = [];
+  constructor(private answer: (id: string, q: Questions[string], state: any) => Answer | Error) {}
+  async decide(state: string | Record<string, unknown>, questions: Questions): Promise<Decision> {
+    this.calls.push({ state, questions });
+    const answers: Record<string, Answer> = {};
+    for (const [id, q] of Object.entries(questions)) {
+      const a = this.answer(id, q, state);
+      if (a instanceof Error) throw a;
+      answers[id] = a;
+    }
+    return { answers, model: this.model, latency_ms: 5 };
+  }
+}
+export const yes = (confidence = 0.95): Answer => ({ answer: true, probabilities: { true: confidence, false: 1 - confidence }, confidence });
+export const no = (confidence = 0.95): Answer => ({ answer: false, probabilities: { true: 1 - confidence, false: confidence }, confidence });
+export const pick = (option: string, confidence = 0.95): Answer => ({ answer: option, probabilities: { [option]: confidence }, confidence });
+
+/** A model answer in the gate's schema, with defaults. */
+export const modelOut = (o: Partial<{ decision: string; answers: Record<string, string>; rationale: string; requests: { field: string; problem: string; example: string }[]; reason: string; belongs: string; rewrite: { field: string; value: string }[]; broken_rules: string[] }>) => ({
+  decision: o.decision ?? 'accept',
+  answers: Object.entries(o.answers ?? {}).map(([id, answer]) => ({ id, answer })),
+  rationale: o.rationale ?? '', requests: o.requests ?? [], reason: o.reason ?? '', belongs: o.belongs ?? '',
+  rewrite: o.rewrite ?? [], broken_rules: o.broken_rules ?? [],
+});
+
+/** Claude that answers per tier from a script; records every call. */
+export class FakeReviewer implements Reviewer {
+  calls: ModelCall[] = [];
+  constructor(private script: Partial<Record<'haiku' | 'opus', (c: ModelCall) => unknown | Error>>) {}
+  async call(c: ModelCall): Promise<ModelAnswer> {
+    this.calls.push(c);
+    const f = this.script[c.tier];
+    if (!f) throw new Error(`no ${c.tier} in the script`);
+    const json = f(c);
+    if (json instanceof Error) throw json;
+    return { json, model: c.tier === 'haiku' ? 'claude-haiku-5-5' : 'claude-opus-5-5', input_tokens: 3000, output_tokens: 200 };
+  }
+  tiers() { return this.calls.map(c => c.tier); }
+}
+
+export const AIM: V4Aim = { kind: 'count', title: '15 paying customers for AimYear Pro', metric: 'paying customers', baseline: 0, target: 15, deadline: '2027-06-30', area: 'money' };
+
+/** 2026-12-09 is a Wednesday. */
+export const NOW = new Date('2026-12-09T15:00:00Z');
+
+export function setup(o: { jev?: Decider | null; reviewer?: Reviewer | null; aim?: V4Aim | null; now?: Date; isPro?: boolean; styles?: Record<string, StyleDoc>; stylesEnabled?: boolean } = {}) {
+  const store = new MemoryV4Store();
+  store.aim = o.aim === undefined ? AIM : o.aim;
+  store.settings = { timezone: 'Europe/Madrid', tracking: 'time', weekly_target: 4, style: null, updated_at: '' };
+  const log = new MemoryGateLog();
+  let now = o.now ?? NOW;
+  const gate = new Gate({ rules: rules(), jev: o.jev ?? null, reviewer: o.reviewer ?? null, log, now: () => now, stdout: false });
+  const styles: StyleSource | null = o.styles ? { get: async id => o.styles![id] ?? null } : null;
+  const svc = new V4Service({ store, gate, isPro: async () => !!o.isPro, styles, stylesEnabled: o.stylesEnabled, now: () => now });
+  return { store, log, gate, svc, setNow: (d: Date) => { now = d; } };
+}
+
+/** JEV that is sure the entry is toward the aim, concrete and hard. */
+export const sureJev = () => new FakeJev(id => id === 'step' ? pick('none') : yes());

@@ -1,0 +1,28 @@
+/**
+ * Who may call what on the v4 service. Same rule as src/access.ts: what only describes the
+ * server is public (the JSON-RPC methods there, reused as they are); every tool acts as one
+ * person and needs a sign-in. test/v4-tools.test.ts fails when a tool has no entry.
+ */
+import type { Entry } from '../access.js';
+
+const read: Entry = { level: 'auth', why: 'reads the signed-in person\'s private data' };
+const write: Entry = { level: 'auth', why: 'changes the signed-in person\'s data, after the gate\'s review' };
+
+export const V4_TOOLS: Record<string, Entry> = {
+  get_brief: read,
+  add_entry: write, list_entries: read, edit_entry: write, delete_entry: write,
+  start_work: write, stop_work: write,
+  describe_week: write, describe_day: write,
+  get_settings: read, set_settings: write,
+  send_feedback: { level: 'auth', why: 'sends the agent\'s note about the tools to the AimYear maintainers through problems.dev, masked for secrets and emails and not tied to the person; reads and changes none of their data' },
+};
+
+/** HTTP routes of the v4 service. */
+export const V4_ROUTES: Record<string, Entry> = {
+  'GET /health': { level: 'public', why: 'liveness, version and rules version' },
+  'POST /mcp': { level: 'auth', why: 'MCP endpoint (Bearer: OAuth access token, static token or the app\'s Firebase ID token); public JSON-RPC methods answer without a token' },
+  'GET /mcp': { level: 'public', why: '405: stateless, POST only' },
+  'DELETE /mcp': { level: 'public', why: '405: stateless, POST only' },
+  'POST /tick/:token': { level: 'admin', why: 'scheduler: sends the problems.dev outbox' },
+  'OAuth (/register, /authorize, /authorize/approve, /token, /revoke, /.well-known/*)': { level: 'public', why: 'the same OAuth 2.1 flow as the current service (src/oauth.ts)' },
+};
