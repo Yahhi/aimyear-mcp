@@ -2,6 +2,11 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+Gift refunds during a redeem (no MCP change, the version stays 0.16.0): a refund that lands
+while the same code is being redeemed now wins. The code stays refunded and the Pro just
+granted is taken back; `POST /gift/redeem` answers `refunded` (or `busy`, when a newer claim
+took the code after the 2-minute lease).
+
 Gift postcard (no MCP change, the version stays 0.16.0): `GET /gift/card?code=…`, linked
 from the buyer's email, shows the gift on one of 10 pictures (`/gift/cards/*.jpg`) with the
 name, the message, the code and a QR code of the redeem link, to share in a chat, download or

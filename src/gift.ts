@@ -20,6 +20,11 @@
  * 5. A full refund or chargeback (adjustment.created / adjustment.updated, approved) voids an
  *    unused code, or revokes the promotional Pro of a used one.
  *
+ * A refund can land while the same code is being redeemed (between the claim and the write
+ * after RevenueCat answers). Both sides write with updateIf, so neither overwrites the other:
+ * redeem() saves its result only while the gift is still "redeeming" for that uid and takes
+ * the grant back when it finds "void"; the refund revokes a gift it finds "redeeming" too.
+ *
  * Env: everything of src/checkout.ts (the client token and environment), plus
  *  PADDLE_PRICE_GIFT   pri_… of the one-time "AimYear Pro, 3 months, gift" price
  *  AIMYEAR_GIFT_FROM   optional, default "AimYear <gifts@aimyear.com>"
@@ -174,6 +179,8 @@ export interface GiftStore {
   get(id: string): Promise<Gift | null>;
   byCode(code: string): Promise<Gift | null>;
   update(id: string, patch: Partial<Gift>): Promise<void>;
+  /** Atomically: applies the patch only when ok(gift) holds. Returns the gift as it was before, or null when unknown. */
+  updateIf(id: string, ok: (g: Gift) => boolean, patch: Partial<Gift>): Promise<Gift | null>;
   /** Atomically: a paid gift (or one whose claim lease ran out) becomes redeeming for uid. */
   claim(code: string, uid: string, now: Date): Promise<ClaimResult>;
   /** Gifts with an email due: buyer's or recipient's. */
@@ -197,6 +204,16 @@ export class FirestoreGifts implements GiftStore {
   async get(id: string) { const s = await this.col().doc(id).get(); return s.exists ? (s.data() as Gift) : null; }
   async byCode(code: string) { const s = await this.col().where('code', '==', code).limit(1).get(); return s.empty ? null : (s.docs[0].data() as Gift); }
   async update(id: string, patch: Partial<Gift>) { await this.col().doc(id).update(patch); }
+  async updateIf(id: string, ok: (g: Gift) => boolean, patch: Partial<Gift>) {
+    return this.db.runTransaction(async tx => {
+      const ref = this.col().doc(id);
+      const s = await tx.get(ref);
+      if (!s.exists) return null;
+      const g = s.data() as Gift;
+      if (ok(g)) tx.update(ref, patch);
+      return g;
+    });
+  }
   async claim(code: string, uid: string, now: Date): Promise<ClaimResult> {
     return this.db.runTransaction(async tx => {
       const s = await tx.get(this.col().where('code', '==', code).limit(1));
@@ -223,6 +240,13 @@ export class MemoryGifts implements GiftStore {
   async get(id: string) { const g = this.all.get(id); return g ? structuredClone(g) : null; }
   async byCode(code: string) { const g = [...this.all.values()].find(x => x.code === code); return g ? structuredClone(g) : null; }
   async update(id: string, patch: Partial<Gift>) { const g = this.all.get(id); if (!g) throw new Error('no gift'); this.all.set(id, { ...g, ...structuredClone(patch) }); }
+  async updateIf(id: string, ok: (g: Gift) => boolean, patch: Partial<Gift>) {
+    const g = this.all.get(id);
+    if (!g) return null;
+    const before = structuredClone(g);
+    if (ok(before)) this.all.set(id, { ...g, ...structuredClone(patch) });
+    return before;
+  }
   async claim(code: string, uid: string, now: Date) {
     const d = claimDecision(await this.byCode(code), uid, now);
     if (d.ok) this.all.set(d.gift.id, structuredClone(d.gift));
@@ -421,12 +445,26 @@ export function giftService(deps: GiftDeps) {
     }
     const g = await deps.store.get(ev.txn);
     if (!g || g.status === 'void') return 'nothing';
-    if (g.status === 'redeemed' && g.redeemedBy) {
-      await deps.promo.revoke(g.redeemedBy);
-      await deps.afterProChange(g.redeemedBy).catch(e => console.error('[gift] pro sync after revoke failed', (e as Error).message));
+    // Revoke before voiding: a failed revoke leaves the gift as it was, and Paddle's retry tries again.
+    let revoked: string | null = null;
+    if (g.status === 'redeemed' && g.redeemedBy) { await takeBack(g.redeemedBy); revoked = g.redeemedBy; }
+    // Being redeemed right now: revoke too. If the grant lands after this, redeem() finds "void" and takes it back itself.
+    if (g.status === 'redeeming' && g.redeemedBy) {
+      await takeBack(g.redeemedBy).then(() => { revoked = g.redeemedBy; }, e => console.error(`[gift] ${g.id}: revoke of a gift being redeemed failed`, (e as Error).message));
     }
-    await deps.store.update(g.id, { status: 'void', voidedAt: now().toISOString(), deliverAt: null, buyerDueAt: null, leaseUntil: null });
+    const before = await deps.store.updateIf(g.id, x => x.status !== 'void', { status: 'void', voidedAt: now().toISOString(), deliverAt: null, buyerDueAt: null, leaseUntil: null });
+    if (!before || before.status === 'void') return 'nothing';
+    // Redeemed between the read and the write: take that grant back too. A retry would find "void", so say it loudly.
+    if (before.status === 'redeemed' && before.redeemedBy && before.redeemedBy !== revoked) {
+      await takeBack(before.redeemedBy).catch(e => console.error(`[gift] ${g.id}: refunded but Pro of ${before.redeemedBy} not revoked, revoke it in RevenueCat by hand`, (e as Error).message));
+    }
     return 'voided';
+  }
+
+  /** Revokes the gift's promotional Pro and syncs the app. Throws when RevenueCat does not take it. */
+  async function takeBack(uid: string) {
+    await deps.promo.revoke(uid);
+    await deps.afterProChange(uid).catch(e => console.error('[gift] pro sync after revoke failed', (e as Error).message));
   }
 
   /** Sends the emails that are due. One failure does not stop the others; it is tried next tick. */
@@ -462,13 +500,21 @@ export function giftService(deps: GiftDeps) {
       if (c.why === 'busy') throw new GiftError('busy', 'This code is being redeemed right now. Try again in a minute.');
       throw new GiftError('invalid_code', 'We could not find this code. Check it letter by letter, or write to support@aimyear.com.');
     }
+    // The claim is ours only while the gift is still "redeeming" for this uid: a refund may void it
+    // during the grant, or (after the lease) someone else may claim it. Never overwrite either.
+    const stillOurs = (g: Gift) => g.status === 'redeeming' && g.redeemedBy === uid;
     let proUntil: string | null;
     try { proUntil = await deps.promo.grant(uid); } catch (e) {
-      await deps.store.update(c.gift.id, { status: 'paid', redeemedBy: null, leaseUntil: null }).catch(() => {});
+      await deps.store.updateIf(c.gift.id, stillOurs, { status: 'paid', redeemedBy: null, leaseUntil: null }).catch(() => {});
       throw e;
     }
     const at = now().toISOString();
-    await deps.store.update(c.gift.id, { status: 'redeemed', redeemedBy: uid, redeemedAt: at, proUntil, leaseUntil: null, deliverAt: null });
+    const before = await deps.store.updateIf(c.gift.id, stillOurs, { status: 'redeemed', redeemedBy: uid, redeemedAt: at, proUntil, leaseUntil: null, deliverAt: null });
+    if (!before || !stillOurs(before)) {
+      await takeBack(uid).catch(e => console.error(`[gift] ${c.gift.id}: Pro of ${uid} granted on a lost claim, revoke it in RevenueCat by hand`, (e as Error).message));
+      if (before?.status === 'void') throw new GiftError('refunded', 'This gift was refunded, so the code no longer works.');
+      throw new GiftError('busy', 'This code is being redeemed right now. Try again in a minute.');
+    }
     await deps.afterProChange(uid).catch(e => console.error('[gift] pro sync after grant failed', (e as Error).message));
     const until = proUntil ? new Date(proUntil).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : null;
     return { pro_until: proUntil, months: GIFT_MONTHS, speak: `Pro is on${until ? ` until ${until}` : ''}. Open the AimYear app and sign in with this account.` };

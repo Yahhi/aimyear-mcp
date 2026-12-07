@@ -32,10 +32,14 @@ const ORDER: GiftOrder = { to_name: 'Ana', to_email: 'ana@example.com', deliver_
 function deps(over: Partial<GiftDeps> = {}) {
   const store = new MemoryGifts();
   const sent: EmailMessage[] = [];
-  const promo = { granted: [] as string[], revoked: [] as string[], fail: false };
+  const promo = { granted: [] as string[], revoked: [] as string[], fail: false, during: null as null | (() => Promise<unknown>) };
   const synced: string[] = [];
   const fakePromo: Promo = {
-    grant: async uid => { if (promo.fail) throw new Error('RevenueCat answered 500'); promo.granted.push(uid); return '2027-03-01T12:00:00.000Z'; },
+    grant: async uid => {
+      // `during` runs while RevenueCat is answering: what else happens to the gift in that moment.
+      if (promo.during) { const f = promo.during; promo.during = null; await f(); }
+      if (promo.fail) throw new Error('RevenueCat answered 500'); promo.granted.push(uid); return '2027-03-01T12:00:00.000Z';
+    },
     revoke: async uid => { promo.revoked.push(uid); },
   };
   const pros = new Set<string>();
@@ -231,6 +235,56 @@ test('refund: an unused code stops working; a used one loses its Pro', async () 
   assert.deepEqual(synced, ['uid_bob', 'uid_bob']);
   assert.equal(await svc.handle({ kind: 'refunded', txn: 'txn_v' }), 'nothing', 'a replayed refund');
   assert.equal(await svc.handle({ kind: 'refunded', txn: 'txn_unknown' }), 'nothing');
+});
+
+test('refund during the grant: the gift stays void and the Pro is taken back (KwalitAI, 2026-12-04)', async () => {
+  const { d, store, promo, synced } = deps();
+  const svc = giftService(d);
+  await store.create(newGift('txn_race', ORDER, NOW, 'AIM-AAAA-BBBB-CCCC'));
+  promo.during = () => svc.handle({ kind: 'refunded', txn: 'txn_race' });
+  await assert.rejects(svc.redeem('uid_ana', 'AIM-AAAA-BBBB-CCCC'), (e: GiftError) => e.code === 'refunded');
+  assert.equal((await store.get('txn_race'))!.status, 'void', 'not overwritten with "redeemed"');
+  assert.deepEqual(promo.granted, ['uid_ana']);
+  assert.deepEqual(promo.revoked, ['uid_ana', 'uid_ana'], 'the refund revokes the claim it finds, redeem() revokes its grant');
+  assert.deepEqual(synced, ['uid_ana', 'uid_ana']);
+  await assert.rejects(svc.redeem('uid_bob', 'AIM-AAAA-BBBB-CCCC'), (e: GiftError) => e.code === 'refunded');
+});
+
+test('refund during a grant that fails: the code does not come back to life', async () => {
+  const { d, store, promo } = deps();
+  const svc = giftService(d);
+  await store.create(newGift('txn_race2', ORDER, NOW, 'AIM-AAAA-BBBB-CCCC'));
+  promo.fail = true;
+  promo.during = () => svc.handle({ kind: 'refunded', txn: 'txn_race2' });
+  await assert.rejects(svc.redeem('uid_ana', 'AIM-AAAA-BBBB-CCCC'), /RevenueCat/);
+  assert.equal((await store.get('txn_race2'))!.status, 'void', 'not set back to "paid"');
+  promo.fail = false;
+  await assert.rejects(svc.redeem('uid_ana', 'AIM-AAAA-BBBB-CCCC'), (e: GiftError) => e.code === 'refunded');
+  assert.deepEqual(promo.granted, []);
+});
+
+test('a grant slower than the lease: the newer claim wins, the old grant is taken back', async () => {
+  const { d, store, promo } = deps();
+  await store.create(newGift('txn_slow', ORDER, NOW, 'AIM-AAAA-BBBB-CCCC'));
+  promo.during = () => store.claim('AIM-AAAA-BBBB-CCCC', 'uid_bob', new Date(NOW.getTime() + 3 * 60_000));
+  await assert.rejects(giftService(d).redeem('uid_ana', 'AIM-AAAA-BBBB-CCCC'), (e: GiftError) => e.code === 'busy');
+  const g = (await store.get('txn_slow'))!;
+  assert.equal(g.status, 'redeeming'); assert.equal(g.redeemedBy, 'uid_bob');
+  assert.deepEqual(promo.revoked, ['uid_ana']);
+});
+
+test('refund: a revoke that fails leaves the gift as it was, so the retry tries again', async () => {
+  const { d, store, promo } = deps();
+  let down = true;
+  const svc = giftService({ ...d, promo: { ...d.promo, revoke: async uid => { if (down) throw new Error('RevenueCat answered 503'); promo.revoked.push(uid); } } });
+  await store.create(newGift('txn_retry', ORDER, NOW, 'AIM-AAAA-BBBB-CCCC'));
+  await svc.redeem('uid_ana', 'AIM-AAAA-BBBB-CCCC');
+  await assert.rejects(svc.handle({ kind: 'refunded', txn: 'txn_retry' }), /503/);
+  assert.equal((await store.get('txn_retry'))!.status, 'redeemed');
+  down = false;
+  assert.equal(await svc.handle({ kind: 'refunded', txn: 'txn_retry' }), 'voided');
+  assert.deepEqual(promo.revoked, ['uid_ana']);
+  assert.equal((await store.get('txn_retry'))!.status, 'void');
 });
 
 // ---- the routes ----
