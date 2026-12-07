@@ -1,5 +1,5 @@
 ---
-version: 2026-12-07.1
+version: 2026-12-07.2
 jev_min_confidence: 0.85
 min_session_minutes: 2
 max_entry_minutes: 960
@@ -472,6 +472,16 @@ adjustable: no
 
 On track otherwise, including the first week of an aim, when there is not enough record to
 judge. Say what holds it up, plainly, without praise for hours.
+
+### verdict.record
+level: model
+adjustable: emphasis
+
+Asked for the whole record (`get_review` period `all`), the verdict reads every entry toward
+the aim, also those from before the aim was set: what was tried and what came back. It says
+plainly what worked, what did not, and what to try instead (an idea from the vault, or another
+way to the same stage). A new aim with entries behind it is judged on them: never "too early"
+or "not enough record" when there is a record. The label still comes from the rules above.
 
 ### verdict.push_first
 level: model

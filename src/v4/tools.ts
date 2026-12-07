@@ -289,8 +289,8 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
     id: z.string().min(1).max(64), cancel: z.boolean().optional(), text: z.string().max(2000).optional(),
   }, a => post().editAuto(a));
 
-  t('get_review', 'A day, a week (default) or a month: the facts (days toward the aim against the weekly target, entries toward the aim, how many on the hard part, steps done and stopped, stages and their values, how the number moved), then the verdict: on_track, behind (with the step that would move the number most) or not_working (this way has had weeks of effort and no outcome: an alternative from the vault, or the question to ask), and what to push first. The facts are free; the verdict and push_first are Pro.', {
-    period: z.enum(PERIODS).optional(), date: date.optional().describe('a date in the period; default today'),
+  t('get_review', 'A day, a week (default), a month, or all (the whole record behind the aim, from its first entry toward the aim, also from before the aim was set: the honest second opinion on what was tried and what came back): the facts (days toward the aim against the weekly target, entries toward the aim, how many on the hard part, steps done and stopped, stages and their values, how the number moved), then the verdict: on_track, behind (with the step that would move the number most) or not_working (this way has had weeks of effort and no outcome: an alternative from the vault, or the question to ask), and what to push first. The facts are free; the verdict and push_first are Pro.', {
+    period: z.enum(PERIODS).optional(), date: date.optional().describe('a date in the period; default today (all: the end of the record)'),
   }, a => s.getReview(a));
 
   // ---- the method: the /aim skill as a prompt and a resource, public (no person's data) ----

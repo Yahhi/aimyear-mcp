@@ -2,6 +2,13 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.17.1 (v4): `get_review` takes `period: "all"`: the whole record behind the aim, from its
+first entry toward the aim (also from before the aim was set) to the date. The facts list
+those entries (`facts.record`, `before_aim` marked); the verdict (Pro) weighs what was tried
+and what came back and may offer an idea to try instead in `push_first.idea` with any label.
+A new aim with entries behind it gets the reason `past_record`, never "too early" (rule
+verdict.record, rules 2026-12-07.2).
+
 Gift postcard (no MCP change, the version stays 0.16.0): `GET /gift/card?code=…`, linked
 from the buyer's email, shows the gift on one of 10 pictures (`/gift/cards/*.jpg`) with the
 name, the message, the code and a QR code of the redeem link, to share in a chat, download or

@@ -11,12 +11,17 @@ import type { Settings } from './rules.js';
 import { isOpen, type Entry, type Path, type Progress, type Stage, type V4Aim, type VaultItem } from './types.js';
 import { itemState } from './vault.js';
 
-export const PERIODS = ['day', 'week', 'month'] as const;
+export const PERIODS = ['day', 'week', 'month', 'all'] as const;
 export type Period = (typeof PERIODS)[number];
 
-/** The dates a period covers: the day; Monday to Sunday; the calendar month. */
-export function periodRange(period: Period, date: string): { from: string; to: string } {
+/**
+ * The dates a period covers: the day; Monday to Sunday; the calendar month; all: the whole
+ * record behind the aim, from `allFrom` (the first entry toward the aim, or the aim's start if
+ * earlier) to the date.
+ */
+export function periodRange(period: Period, date: string, allFrom?: string): { from: string; to: string } {
   if (period === 'day') return { from: date, to: date };
+  if (period === 'all') return { from: allFrom && allFrom < date ? allFrom : date, to: date };
   if (period === 'week') { const s = weekStart(date); return { from: s, to: addDays(s, 6) }; }
   const from = `${date.slice(0, 7)}-01`;
   const [y, m] = [Number(date.slice(0, 4)), Number(date.slice(5, 7))];
@@ -53,6 +58,8 @@ export interface Facts {
   stages: { id: string; title: string; track: string | null; status: Stage['status']; current: boolean; kind: Stage['kind']; value: number | null; target: number | null; due: string | null; overdue: boolean }[];
   progress: { target: string; value: number; date: string; note: string | null }[];
   aim: { title: string; kind: V4Aim['kind']; value: number | null; target: number | null; deadline: string; expected_now: number | null } | null;
+  /** Period all: every entry toward the aim, oldest first (the last 40): what was tried; its words may say what came back. */
+  record?: { date: string; what: string; hard: boolean | null; before_aim: boolean }[];
 }
 
 const inRange = (iso: string | null, from: string, to: string) => !!iso && iso.slice(0, 10) >= from && iso.slice(0, 10) <= to;
@@ -60,8 +67,10 @@ const inRange = (iso: string | null, from: string, to: string) => !!iso && iso.s
 export function periodFacts(o: {
   period: Period; date: string; today: string; tz: string; aim: V4Aim | null; path: Path; entries: Entry[]; progress: Progress[];
   weeklyTarget: number; minSession: number; quiet: boolean; aimStart: string | null;
+  /** Period all: where the record starts. */
+  allFrom?: string;
 }): Facts {
-  const { from, to } = periodRange(o.period, o.date);
+  const { from, to } = periodRange(o.period, o.date, o.allFrom);
   const inPeriod = o.entries.filter(e => datesOf(e, o.tz).some(d => d >= from && d <= to));
   const days = [...aimDays(o.entries, o.tz, o.minSession)].filter(d => d >= from && d <= to);
   const weeks: Facts['weeks'] = [];
@@ -90,14 +99,19 @@ export function periodFacts(o: {
     } : null,
   };
   if (!o.quiet) facts.minutes_toward_aim = toward.reduce((a, e) => a + (e.minutes ?? 0), 0);
+  if (o.period === 'all') {
+    facts.record = [...toward].sort((a, b) => a.at.localeCompare(b.at)).slice(-40)
+      .map(e => ({ date: e.date, what: e.what, hard: e.hard, before_aim: !!o.aimStart && e.date < o.aimStart }));
+  }
   return facts;
 }
 const roundOrNull = (x: number | null) => (x === null ? null : roundHalf(x, 1));
 
 /** The facts in plain words (no minutes, no percentages). */
 export function factsSentence(f: Facts): string {
-  const when = f.period === 'day' ? (f.from) : f.period === 'week' ? `the week of ${f.from}` : f.from.slice(0, 7);
+  const when = f.period === 'day' ? (f.from) : f.period === 'week' ? `the week of ${f.from}` : f.period === 'all' ? `Since ${f.from}` : f.from.slice(0, 7);
   const parts = [
+    f.period === 'all' ? `${when}: ${f.entries_toward_aim} entr${f.entries_toward_aim === 1 ? 'y' : 'ies'} toward the aim${f.hard_share !== null ? `, ${f.hard_share >= 0.5 ? 'mostly' : f.hard_share > 0 ? 'some' : 'none'} on the hard part` : ''}, on ${f.days_toward_aim} day${f.days_toward_aim === 1 ? '' : 's'} in ${f.weeks.length} week${f.weeks.length === 1 ? '' : 's'}.` :
     f.period === 'day' ? `${when}: ${f.days_toward_aim ? 'a day toward the aim' : 'not a day toward the aim'}, ${f.entries} entr${f.entries === 1 ? 'y' : 'ies'}, ${f.entries_toward_aim} toward the aim.`
       : `${when}: ${f.days_toward_aim} day${f.days_toward_aim === 1 ? '' : 's'} toward the aim${f.period === 'week' ? ` of ${f.weekly_target}` : `, ${f.weeks.filter(w => w.met).length} of ${f.weeks.length} weeks met the target`}; ${f.entries_toward_aim} entr${f.entries_toward_aim === 1 ? 'y' : 'ies'} toward the aim${f.hard_share !== null ? `, ${f.hard_share >= 0.5 ? 'mostly' : f.hard_share > 0 ? 'some' : 'none'} on the hard part` : ''}.`,
     f.steps_done.length ? `Done: ${f.steps_done.map(s => `"${s.title}"`).join(', ')}.` : '',
@@ -123,7 +137,7 @@ export interface IdeaCandidate { id: string; text: string; fit: string }
 
 export interface Judgement {
   label: Label;
-  /** Why, as codes: week_short, below_line, stage_overdue, effort_without_outcome, too_early, fine. */
+  /** Why, as codes: week_short, below_line, stage_overdue, effort_without_outcome, too_early, past_record (a new aim with earlier entries behind it), fine. */
   reasons: string[];
   /** not_working: the track (title, or null for the whole path) that has had effort and no outcome. */
   track: { id: string | null; title: string | null; weeks: number } | null;

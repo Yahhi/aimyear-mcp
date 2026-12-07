@@ -140,3 +140,41 @@ test('get_brief: today\'s verdict, made once a day, with what to push first (Pro
   assert.equal(b2.verdict, null);
   assert.deepEqual(b2.pro_required, ['verdict', 'push_first']);
 });
+
+test('period all: the whole record behind the aim, from its first entry, with the entries from before the aim marked', () => {
+  assert.deepEqual(periodRange('all', '2026-12-09', '2026-10-26'), { from: '2026-10-26', to: '2026-12-09' });
+  assert.deepEqual(periodRange('all', '2026-12-09'), { from: '2026-12-09', to: '2026-12-09' });
+  const entries = [move('2026-10-26', { what: 'Built the booking page. Came back: nothing yet', hard: false }), move('2026-11-16', { what: 'Posted in 2 groups. Came back: 11 likes, no sign-ups' }), move('2026-11-20', { toward_aim: false })];
+  const f = periodFacts({ period: 'all', date: TODAY, today: TODAY, tz: TZ, aim: aim(), path: PATH, entries, progress: [], weeklyTarget: 4, minSession: 2, quiet: true, aimStart: '2026-12-08', allFrom: '2026-10-26' });
+  assert.equal(f.entries_toward_aim, 2);
+  assert.deepEqual(f.record!.map(e => [e.date, e.before_aim]), [['2026-10-26', true], ['2026-11-16', true]]);
+});
+
+test('get_review period all: a new aim with tries behind it is judged on them, never "too early" (rule verdict.record)', async () => {
+  const reviewer = new FakeReviewer({ opus: c => ({ ...VERDICT('record'), step_id: (c as any).input.steps[0]?.id ?? null, idea_id: (c as any).input.ideas[0]?.id ?? null }) });
+  const s = setup({ jev: sureJev(), reviewer, isPro: true });
+  s.store.aim = { ...AIM, set_at: '2026-12-08T10:00:00Z' };
+  await s.svc.setPath({ stages: [{ title: 'First stage of five', steps: [{ title: 'Call 5 salons and ask for a demo' }] }] });
+  for (const e of [move('2026-10-26', { what: 'Built the booking page. Came back: nothing yet', hard: false }), move('2026-11-16', { what: 'Posted in 2 groomer groups. Came back: 11 likes, no sign-ups' })]) s.store.entries.set(e.id, e);
+  s.store.vault.set('i1', { id: 'i1', kind: 'idea', text: 'Visit salons in person with a printed offer', name: null, source: 'agent', stage: null, track: null, fit: '', placed_by: null, people: [], status: 'waiting', step: null, judged_by: 'jev', created_at: '', updated_at: '' });
+
+  const week = await s.svc.getReview({}) as any;
+  assert.deepEqual(week.verdict.reasons, ['too_early'], 'the week alone has no entries');
+
+  const r = await s.svc.getReview({ period: 'all' }) as any;
+  assert.equal(r.facts.from, '2026-10-26');
+  assert.equal(r.facts.record.length, 2);
+  assert.match(r.speak, /^Since 2026-10-26: 2 entries toward the aim/);
+  assert.equal(r.verdict.label, 'on_track');
+  assert.deepEqual(r.verdict.reasons, ['past_record']);
+  assert.equal(r.verdict.push_first.idea.text, 'Visit salons in person with a printed offer', 'an idea to try instead is a candidate outside not_working too');
+  const call = reviewer.calls.at(-1) as any;
+  assert.deepEqual(call.input.whole_record.entries.map((e: any) => e.before_aim), [true, true]);
+  assert.match(call.system, /verdict\.record/);
+  assert.match(call.system, /Never say the aim is too new/);
+
+  (s.gate as any).deps.reviewer = null;
+  const code = await s.svc.getReview({ period: 'all' }) as any;
+  assert.doesNotMatch(code.verdict.words, /not enough record/);
+  assert.match(code.verdict.words, /2 entries toward it since 2026-10-26/);
+});
