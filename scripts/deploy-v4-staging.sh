@@ -52,7 +52,10 @@ SECRETS="AIMYEAR_TOKENS=aimyear-v4-tokens:latest,TYPESAFE_API_KEY=typesafe-api-k
 # The service's own URL is the OAuth issuer, and it is only known once the service exists:
 # take it from an earlier deploy, else deploy once and set it in a second revision.
 URL=$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format='value(status.url)' 2>/dev/null || true)
-[ -n "$URL" ] && ENV="$ENV,AIMYEAR_BASE_URL=$URL"
+# The permanent address (Cloud Run domain mapping, Route 53 CNAME to ghs.googlehosted.com, 2026-12-07).
+# It is the OAuth issuer and the address the v4 app calls. V4_BASE_URL overrides it.
+PUBLIC_URL="${V4_BASE_URL:-https://api.aimyear.com}"
+ENV="$ENV,AIMYEAR_BASE_URL=$PUBLIC_URL"
 
 gcloud run deploy "$SERVICE" --source . --project "$PROJECT" --region "$REGION" \
   --service-account "$SA" --allow-unauthenticated \
@@ -61,9 +64,5 @@ gcloud run deploy "$SERVICE" --source . --project "$PROJECT" --region "$REGION" 
   --update-secrets "$SECRETS" \
   --quiet
 
-if [ -z "$URL" ]; then
-  URL=$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format='value(status.url)')
-  gcloud run services update "$SERVICE" --project "$PROJECT" --region "$REGION" --update-env-vars "AIMYEAR_BASE_URL=$URL" --quiet
-fi
-echo "v4 staging: $URL/mcp   health: $URL/health"
-echo "Add $(echo "$URL" | sed 's#https://##') to Firebase Auth's authorized domains once, so OAuth sign-in works there."
+echo "v4: $PUBLIC_URL/mcp   health: $PUBLIC_URL/health   (Cloud Run URL: ${URL:-new service})"
+echo "The host of PUBLIC_URL must be in Firebase Auth's authorized domains (api.aimyear.com is, since 2026-12-07)."
