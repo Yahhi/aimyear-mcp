@@ -9,11 +9,11 @@ import * as problems from '../problems.js';
 import { REVIEWED } from './envelope.js';
 import { V4_TOOLS } from './access.js';
 import type { V4Service } from './service.js';
-import { AREAS, DAY_LEVELS, TRACKINGS, WEEKDAYS } from './types.js';
+import { AREAS, DAY_LEVELS, IDEA_STATUSES, TRACKINGS, VAULT_KINDS, VAULT_SOURCES, WEEKDAYS } from './types.js';
 
 export const V4_INSTRUCTIONS = `AimYear keeps one person's big aim for the year and an honest record of what moved toward it. Every tool acts as the signed-in person.
 
-Start every chat with get_brief and say its speak line: the aim and its number, the next step of each current stage, what runs, today's entries, and the days toward the aim this week against the weekly target (the number AimYear leads with, not a streak).\n\nThe aim and the path: one big aim (set_aim; it asks one question at a time until the aim is countable and within 12 months). The path (get_path / set_path) has up to 3 tracks, each with ordered stages and concrete steps; hard first. Nothing ends silently: a step or stage ends done with a done_note (what came back) or stopped with a stop_reason (edit_step / edit_stage). record_progress records the aim's number when it moves.
+Start every chat with get_brief and say its speak line: the aim and its number, the next step of each current stage, what runs, today's entries, and the days toward the aim this week against the weekly target (the number AimYear leads with, not a streak).\n\nThe aim and the path: one big aim (set_aim; it asks one question at a time until the aim is countable and within 12 months). The path (get_path / set_path) has up to 3 tracks, each with ordered stages and concrete steps; hard first. Nothing ends silently: a step or stage ends done with a done_note (what came back) or stopped with a stop_reason (edit_step / edit_stage). record_progress records the aim's number when it moves.\n\nThe aim vault: when an idea, a person, a decision or a note about the aim comes up, remember it right away; recall finds it again (\"what did we say to Prisma?\"). Ideas that fit the current stage come back in get_brief: offer to turn one into a step.
 
 The record: an entry is one fact of work that already happened. A move (add_entry without minutes) and a session (start_work → stop_work, or add_entry with minutes) count the same; minutes never add weight. Say what changed: who, how many, what came back ("emailed 3 founders about a pilot; 1 replied"), not "worked on marketing". AimYear's reviewer judges each entry: toward the aim or not, the hard part or not. If the person disagrees, correct it with edit_entry (toward_aim, hard); the correction is kept. Start or stop the timer only when the person asks; recording past work with add_entry is always fine. A session under 2 minutes is an accidental start and is not recorded.
 
@@ -36,6 +36,7 @@ const KINDS: Record<string, Kind> = {
   edit_entry: 'idempotent', set_settings: 'idempotent', describe_week: 'destructive', describe_day: 'idempotent',
   delete_entry: 'destructive',
   get_path: 'read', set_aim: 'idempotent', set_path: 'destructive', edit_step: 'write', edit_stage: 'write', record_progress: 'idempotent',
+  recall: 'read', remember: 'write', edit_memory: 'idempotent', forget: 'destructive',
 };
 const titleOf = (name: string) => name.split('_').map((w, i) => i === 0 ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
 const annotations = (name: string) => {
@@ -153,6 +154,32 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
     target: z.string().max(64).optional().describe('"aim" or a stage id from get_path'), value: z.number(), date: date.optional(),
     note: z.string().max(600).nullable().optional(),
   }, a => s.recordProgress(a));
+
+  // ---- the aim vault (step 3) ----
+  const kind = z.enum(VAULT_KINDS).describe('idea: something to try toward the aim; person: someone who matters for it and what was said; decision: what was decided and why; note: anything else for the aim');
+
+  t('remember', 'Keep anything worth remembering about the aim: an idea, a person (a buyer, a lead, a partner, and what was said or agreed), a decision and its reason, or a note. Only what serves the aim is kept: app design, code, project docs and unrelated to-dos are redirected, with where they belong. AimYear sets the kind if you leave it out. To place it yourself, give stage (or track) and fit; otherwise AimYear places it (Pro) or it waits unplaced.' + REVIEWED, {
+    text: z.string().max(4000).describe('the person\'s own words'),
+    kind: kind.optional(), name: z.string().max(120).optional().describe('for a person: their name and company, e.g. "Joey (Prisma)"'),
+    people: z.array(z.string().max(120)).max(10).optional().describe('names of people the item is about'),
+    stage: z.string().optional().describe('the open stage it serves, from get_path'), track: z.string().optional().describe('a track id or title, when no single stage fits'),
+    fit: z.string().max(240).optional().describe('one line: when it comes back and why'),
+    source: z.enum(VAULT_SOURCES).optional().describe('voice, text or agent (default agent)'),
+    id: z.string().max(64).optional().describe('your own id for the item, so a retry saves it once'),
+  }, a => s.remember(a));
+
+  t('recall', 'Search the aim vault by words, kind, stage or person ("what did we say to Prisma?"). Ideas that fit a current stage come first. By default done and let-go ideas are left out (include: all shows them).', {
+    query: z.string().max(200).optional().describe('words that must all appear'), kind: kind.optional(), stage: z.string().optional(),
+    person: z.string().max(120).optional(), include: z.enum(['open', 'all']).optional(),
+  }, a => s.recall(a));
+
+  t('edit_memory', 'Change one vault item: its words (reviewed again), kind, name, people, placement (stage or track, with fit; null stage and track unplaces it) or, for an idea, status (waiting, taken, done, let_go) and the step it became.' + REVIEWED, {
+    id: z.string().min(1).max(64), text: z.string().max(4000).optional(), kind: kind.optional(), name: z.string().max(120).nullable().optional(),
+    people: z.array(z.string().max(120)).max(10).optional(), stage: z.string().nullable().optional(), track: z.string().nullable().optional(),
+    fit: z.string().max(240).optional(), status: z.enum(IDEA_STATUSES).optional(), step: z.string().nullable().optional().describe('the path step an idea became'),
+  }, a => s.editMemory(a));
+
+  t('forget', 'Delete one vault item for good. To keep an idea as history instead, use edit_memory status let_go.', { id: z.string().min(1).max(64) }, a => s.forget(a.id));
 
   // ---- feedback to the maintainers (src/problems.ts), the same tool as the current service ----
   server.registerTool(problems.FEEDBACK_TOOL, {

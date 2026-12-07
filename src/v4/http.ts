@@ -31,7 +31,7 @@ import { FirestoreV4Store, firestoreStyles, v4Root } from './store.js';
 import { stylesEnabled } from './styles.js';
 import { registerV4Tools, V4_INSTRUCTIONS, V4_TOOL_NAMES } from './tools.js';
 
-export const V4_VERSION = `${VERSION}-v4.2`;
+export const V4_VERSION = `${VERSION}-v4.3`;
 
 export function buildV4Server(svc: V4Service | null, who = ''): McpServer {
   const server = new McpServer({ name: 'aimyear', version: V4_VERSION }, { instructions: V4_INSTRUCTIONS });

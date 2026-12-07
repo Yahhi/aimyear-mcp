@@ -10,6 +10,7 @@
  *   {root}/users/{uid}/path/main         Path: tracks, stages and steps in one document, so
  *                                        set_path replaces it at once (a person's path is small)
  *   {root}/users/{uid}/progress/{id}     Progress: values of the aim and of countable stages
+ *   {root}/users/{uid}/vault/{id}        VaultItem: ideas, people, decisions, notes
  *   {root}/users/{uid}/entries/{id}      Entry
  *   {root}/users/{uid}/timer/main        Timer
  *   {root}/users/{uid}/shape/week        WeekShape
@@ -19,7 +20,7 @@
  */
 import type { Firestore } from 'firebase-admin/firestore';
 import type { StyleSource, StyleDoc } from './styles.js';
-import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Timer, type V4Aim, type V4Settings, type V4Step, type WeekShape } from './types.js';
+import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Timer, type V4Aim, type V4Settings, type V4Step, type VaultItem, type WeekShape } from './types.js';
 import { openStepsForJudging } from './path.js';
 
 export const v4Root = (env: NodeJS.ProcessEnv = process.env) => (env.AIMYEAR_V4_ROOT ?? 'v4/main').replace(/^\/+|\/+$/g, '');
@@ -37,6 +38,11 @@ export interface V4Store {
   saveProgress(p: Progress): Promise<void>;
   /** Values of one target ("aim" or a stage id), or of all, oldest first. */
   listProgress(target?: string): Promise<Progress[]>;
+  getVaultItem(id: string): Promise<VaultItem | null>;
+  saveVaultItem(v: VaultItem): Promise<void>;
+  deleteVaultItem(id: string): Promise<void>;
+  /** The whole vault (a person's vault is small; search runs in memory). */
+  listVault(): Promise<VaultItem[]>;
   getEntry(id: string): Promise<Entry | null>;
   saveEntry(e: Entry): Promise<void>;
   deleteEntry(id: string): Promise<void>;
@@ -75,6 +81,10 @@ export class FirestoreV4Store implements V4Store {
     const snap = await (target ? col.where('target', '==', target) : col).get();
     return snap.docs.map(d => d.data() as Progress).sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
   }
+  async getVaultItem(id: string) { return ((await this.one<VaultItem>('vault', id).get()).data() ?? null); }
+  async saveVaultItem(v: VaultItem) { await this.one('vault', v.id).set(plain(v)); }
+  async deleteVaultItem(id: string) { await this.one('vault', id).delete(); }
+  async listVault() { return (await this.user().collection('vault').get()).docs.map(d => d.data() as VaultItem); }
   async getEntry(id: string) { return ((await this.one<Entry>('entries', id).get()).data() ?? null); }
   async saveEntry(e: Entry) { await this.one('entries', e.id).set(plain(e)); }
   async deleteEntry(id: string) { await this.one('entries', id).delete(); }

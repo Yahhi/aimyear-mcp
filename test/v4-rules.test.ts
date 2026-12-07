@@ -19,7 +19,7 @@ test('the rules file parses: settings, rule ids, levels, JEV questions', () => {
   assert.equal(rb.settings.weekly_target_default, 4);
   assert.ok(rb.rules.size >= 25);
   for (const id of ['method.one_aim', 'method.hard_first', 'method.weekly_target', 'method.preconditions', 'method.big_aim', 'method.honest_record']) assert.ok(rb.rules.has(id), id);
-  for (const r of rb.rules.values()) if (r.level === 'jev' && r.id !== 'entry.step') assert.ok(r.ask, `${r.id} is a JEV rule with no question`);
+  for (const r of rb.rules.values()) if (r.level === 'jev' && r.id !== 'entry.step' && r.id !== 'vault.kind') assert.ok(r.ask, `${r.id} is a JEV rule with no question`);
   assert.equal(rb.rule('entry.concrete').adjustable, 'threshold');
   assert.throws(() => rb.rule('entry.nope'), /no rule entry\.nope/);
 });

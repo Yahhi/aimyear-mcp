@@ -129,3 +129,36 @@ export const DAY_LEVELS = ['lighter', 'usual', 'fuller', 'none'] as const;
 export type DayLevel = (typeof DAY_LEVELS)[number];
 /** v4/.../users/{uid}/day_shapes/{date}: an optional change for one day. */
 export interface DayShape { date: string; level: DayLevel | null; blocks: ShapeBlock[] | null; updated_at: string }
+
+/** v4/.../users/{uid}/vault/{id}: anything worth remembering about the aim (rules vault.*). */
+export const VAULT_KINDS = ['idea', 'person', 'decision', 'note'] as const;
+export type VaultKind = (typeof VAULT_KINDS)[number];
+export const IDEA_STATUSES = ['waiting', 'taken', 'done', 'let_go'] as const;
+export type IdeaStatus = (typeof IDEA_STATUSES)[number];
+export const VAULT_SOURCES = ['voice', 'text', 'agent'] as const;
+export interface VaultItem {
+  id: string;
+  kind: VaultKind;
+  /** The person's own words. */
+  text: string;
+  /** For a person: their name (or company), so recall finds them. */
+  name: string | null;
+  source: (typeof VAULT_SOURCES)[number];
+  /** The stage it serves, or null: not placed. */
+  stage: string | null;
+  /** The track of that stage, or a track alone; null without tracks. */
+  track: string | null;
+  /** When and why it comes back, one line. */
+  fit: string;
+  placed_by: 'agent' | 'ai' | null;
+  /** Names of people it is about (free words; recall searches them). */
+  people: string[];
+  /** Ideas only. */
+  status: IdeaStatus | null;
+  /** An idea taken into the path: the step it became. */
+  step: string | null;
+  /** Judged by the gate (vault.on_topic). */
+  judged_by: JudgedBy;
+  created_at: string;
+  updated_at: string;
+}

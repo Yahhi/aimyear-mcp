@@ -191,6 +191,45 @@ A value of the aim's metric or of a countable stage, on a date that is not in th
 an optional note of what moved it ("Joey paid $100"). One value per date: a second one corrects
 it. A countable stage that reaches its target is done. For a done aim, 1 marks it done.
 
+## The aim vault
+
+### vault.on_topic
+level: jev
+adjustable: no
+ask: boolean
+yes: It is about the aim or the way to it: an idea for reaching the aim, a person who matters for it (a buyer, a partner, a lead, someone who helps), a decision about the aim or the path and why, or a note the person wants back when working toward the aim.
+no: It is not about the aim: app design or code details, a project's docs, an unrelated to-do, shopping, private matters that do not touch the aim.
+
+The vault keeps only what serves the aim (rule method.thematic). Off-topic content is not
+stored: the answer says where it belongs instead.
+
+### vault.kind
+level: jev
+adjustable: no
+
+What a vault item is: an idea (something to try toward the aim), a person (someone who
+matters for the aim, with what was said or agreed), a decision (what was decided about the aim
+or the path, and why), or a note (anything else worth keeping for the aim). The caller may say
+the kind; otherwise JEV picks it.
+
+### vault.placement
+level: model
+adjustable: emphasis
+
+An item is placed on the one open stage where acting on it would help the aim most, not
+necessarily the current one, with one line on when it comes back and why ("Comes up in
+"First five": a referral offer can bring the first buyers"). The caller's AI may place it
+itself (free); AimYear's own placement is a reasoned answer (rule answer.free_line: Pro).
+An item whose stage closed before it was used is placed again. Never call an idea bad.
+
+### vault.idea_status
+level: code
+adjustable: no
+
+An idea waits (placed or not), is taken (it became a step of the path), is done (made real) or
+is let go (kept as history, out of the way). An idea that fits the current stage comes up in
+get_brief.
+
 ## The record
 
 ### entry.fact

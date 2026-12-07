@@ -8,13 +8,14 @@ import { addDays, isValidDate, isoWeekday, localDate, weekStart } from '../dates
 import { done, needsChanges, refused, saved, type Change, type Reply } from './envelope.js';
 import { Gate, type GateContext } from './gate/gate.js';
 import { correctionSpec, entrySpec, normWhat, settingsSpec, shapeSpec, startSpec, type EntryDraft, type ShapeDraft } from './gate/specs.js';
-import { aimSpec, itemEditSpec, pathSpec, progressSpec, softStarts, type AimDraft, type ItemEdit, type PathDraft, type PathInput } from './gate/specs-path.js';
+import { aimSpec, itemEditSpec, memorySpec, pathSpec, progressSpec, softStarts, type AimDraft, type ItemEdit, type PathDraft, type PathInput } from './gate/specs-path.js';
 import { aimPace, currentStages, nextStepOf, pathView } from './path.js';
 import { weekFacts, weekSentence } from './days.js';
 import { reasoned, type ProCheck, type ReasonedResult } from './pro-line.js';
 import { resolveStyle, type StyleSource } from './styles.js';
 import type { V4Store } from './store.js';
-import { isOpen, WEEKDAYS, type Area, type DayLevel, type DayShape, type Entry, type Path, type Progress, type ShapeBlock, type Stage, type Status, type Step, type Tracking, type V4Aim, type V4Settings, type Weekday } from './types.js';
+import { isOpen, WEEKDAYS, type Area, type DayLevel, type DayShape, type Entry, type Path, type Progress, type ShapeBlock, type Stage, type Status, type Step, type Tracking, type V4Aim, type V4Settings, type VaultItem, type VaultKind, type IdeaStatus, type Weekday } from './types.js';
+import { aboutPerson, currentStageIds, itemViews, matches, needsPlacing, nowFitText, quote, type ItemView } from './vault.js';
 
 export interface ServiceDeps {
   store: V4Store;
@@ -412,12 +413,14 @@ export class V4Service {
       }
     } else if (f.status) stage.status = f.status;
     path.updated_at = nowIso;
+    const before = await this.store.getPath();
     await this.store.savePath(path);
+    const fresh = f.status === 'done' || f.status === 'stopped' ? nowFitText(await this.store.listVault(), before, path) : '';
     const nextStage = currentStages(path).find(s => s.track === stage.track) ?? null;
     const words = f.status === 'done' ? `Stage done: "${stage.title}". What came back: ${stage.done_note}`
       : f.status === 'stopped' ? `Stage stopped: "${stage.title}" (${stage.stop_reason}).${replacementWords(proposal)}`
         : `Saved stage "${stage.title}".`;
-    return saved(`${words}${closed.length ? ` ${closed.length} open step${closed.length === 1 ? '' : 's'} ended with it.` : ''}${f.status && nextStage ? ` Current stage now: "${nextStage.title}".` : ''}`, r.changes,
+    return saved(`${words}${closed.length ? ` ${closed.length} open step${closed.length === 1 ? '' : 's'} ended with it.` : ''}${f.status && nextStage ? ` Current stage now: "${nextStage.title}".` : ''}${fresh}`, r.changes,
       { stage, closed_steps: closed, ...(recorded ? { entry: view(recorded, ctx.settings.tracking !== 'time') } : {}), ...(proposal !== undefined ? { proposal } : {}), current_stage: nextStage ? { id: nextStage.id, title: nextStage.title } : null }, r.reviewed_by);
   }
 
@@ -475,9 +478,162 @@ export class V4Service {
       finished = stage;
     }
     path.updated_at = nowIso;
+    const before = await this.store.getPath();
     await this.store.savePath(path);
+    const fresh = finished ? nowFitText(await this.store.listVault(), before, path) : '';
     const nextStage = finished ? currentStages(path).find(s => s.track === stage.track) : null;
-    return done(`Recorded ${f.value} ${stage.metric} for "${stage.title}" on ${f.date}.${finished ? ` Target ${stage.target} reached: the stage is done.${nextStage ? ` Current stage now: "${nextStage.title}".` : ''}` : ` Target ${stage.target}.`}`, { progress: p, stage: { id: stage.id, title: stage.title, value: stage.value, target: stage.target, status: stage.status } }, r.reviewed_by);
+    return done(`Recorded ${f.value} ${stage.metric} for "${stage.title}" on ${f.date}.${finished ? ` Target ${stage.target} reached: the stage is done.${nextStage ? ` Current stage now: "${nextStage.title}".` : ''}${fresh}` : ` Target ${stage.target}.`}`, { progress: p, stage: { id: stage.id, title: stage.title, value: stage.value, target: stage.target, status: stage.status } }, r.reviewed_by);
+  }
+
+  // ---------- the aim vault (step 3) ----------
+
+  /** Store anything about the aim; off-topic content is redirected by the gate. Placement: the caller's (free) or AimYear's (Pro). */
+  async remember(a: { text: string; kind?: VaultKind; name?: string; people?: string[]; stage?: string; track?: string; fit?: string; source?: VaultItem['source']; id?: string }): Promise<Reply> {
+    if (a.id !== undefined && !/^[A-Za-z0-9_.:-]{6,64}$/.test(a.id)) return needsChanges([{ field: 'id', problem: 'id is 6 to 64 letters, digits, - _ . or :', example: 'idea-2026-12-07-1' }]);
+    if (a.id) { const seen = await this.store.getVaultItem(a.id); if (seen) return done(`Already in the vault: ${quote(seen.text)}.`, { item: itemViews([seen], await this.store.getPath())[0] }); }
+    const ctx = await this.context();
+    const path = await this.store.getPath();
+    const r = await this.gate.review(memorySpec(this.rules, { tool: 'remember', path, askKind: !a.kind }), { text: a.text, kind: a.kind, name: a.name ?? null, people: a.people ?? [], stage: a.stage ?? null, track: a.track ?? null, fit: a.fit }, ctx);
+    if (!r.ok) return r.reply;
+    const f = r.fields;
+    const nowIso = this.now().toISOString();
+    const item: VaultItem = {
+      id: a.id ?? randomUUID().slice(0, 12), kind: f.kind!, text: f.text, name: f.name ?? null, source: a.source ?? 'agent',
+      stage: f.stage ?? null, track: f.track ?? null, fit: f.fit ?? '', placed_by: f.stage || f.track ? 'agent' : null,
+      people: f.people ?? [], status: f.kind === 'idea' ? 'waiting' : null, step: null, judged_by: r.judged_by, created_at: nowIso, updated_at: nowIso,
+    };
+    if (item.placed_by === 'agent' && !item.fit) {
+      const st = path.stages.find(x => x.id === item.stage);
+      item.fit = st ? `Comes up in "${st.title}".` : `For the track ${path.tracks.find(t => t.id === item.track)?.title ?? ''}.`;
+    }
+    await this.store.saveVaultItem(item);
+    let placing: ReasonedResult<number> | null = null;
+    if (!item.placed_by && path.stages.some(s => isOpen(s.status))) placing = await this.placeItems([item], path, ctx);
+    const v = itemViews([item], path)[0];
+    const unplacedWords = placing && !placing.available ? ' Not placed on the path: place it with edit_memory (stage, fit), or AimYear places it with Pro.' : '';
+    return saved(`Remembered ${item.kind === 'idea' ? 'an idea' : `a ${item.kind}`}: ${quote(item.text)}. ${whereWords(v)}${v.fit && v.state !== 'unplaced' ? ` ${v.fit}` : ''}${unplacedWords}`.replace(/\s+/g, ' ').trim(), r.changes,
+      { item: v, ...(placing && !placing.available ? { placement: placing } : {}) }, r.reviewed_by);
+  }
+
+  /**
+   * AimYear places items on the path (rule vault.placement): a Pro reasoned answer. Only open
+   * stages that exist are kept; a failing model leaves the item unplaced, to be placed later.
+   */
+  private async placeItems(items: VaultItem[], path: Path, ctx: GateContext): Promise<ReasonedResult<number>> {
+    return reasoned(this.deps.isPro, this.store.uid, 'place_idea', async () => {
+      const current = currentStageIds(path);
+      const out = await this.gate.reason({
+        uid: this.store.uid, tool: 'remember', what: 'place', tier: 'haiku', style: ctx.style,
+        task: `Place each vault item on the path (rule vault.placement). Choose the ONE open stage where acting on it would help the aim most: the stage it belongs to, not necessarily the current one. Use null only when no stage fits. "fit" is one short line in the language of the item that says when it comes back and why, starting with the stage: 'Comes up in "First five": a referral offer can bring the first buyers.' Answer with every id given, and stage ids exactly as given.`,
+        input: {
+          aim: ctx.aim ? { title: ctx.aim.title, metric: ctx.aim.metric ?? null, why: ctx.aim.why ?? null } : null,
+          tracks: path.tracks.map(t => ({ title: t.title, reach: t.reach })),
+          stages: path.stages.filter(s => isOpen(s.status)).map(s => ({ id: s.id, title: s.title, track: path.tracks.find(t => t.id === s.track)?.title ?? null, due: s.due, current: current.has(s.id), steps: path.steps.filter(x => x.stage === s.id && isOpen(x.status)).slice(0, 8).map(x => x.title) })),
+          items: items.map(i => ({ id: i.id, kind: i.kind, text: i.text.slice(0, 1500) })),
+        },
+        schema: { type: 'object', additionalProperties: false, required: ['placements'], properties: { placements: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'stage', 'fit'], properties: { id: { type: 'string' }, stage: { type: ['string', 'null'] }, fit: { type: 'string' } } } } } },
+        parse: j => { const p = (j as { placements?: unknown })?.placements; return Array.isArray(p) ? p as { id: string; stage: string | null; fit: string }[] : null; },
+      });
+      let placed = 0;
+      const nowIso = this.now().toISOString();
+      for (const i of items) {
+        const p = out?.find(x => x?.id === i.id);
+        if (!p) continue;
+        const st = p.stage ? path.stages.find(x => x.id === p.stage && isOpen(x.status)) : null;
+        const fit = String(p.fit ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
+        if ((p.stage && !st) || (!st && !fit)) continue;
+        Object.assign(i, { stage: st?.id ?? null, track: st?.track ?? null, fit, placed_by: 'ai', updated_at: nowIso });
+        await this.store.saveVaultItem(i);
+        if (st) placed++;
+      }
+      return placed;
+    });
+  }
+
+  /** Search the vault by words, kind, stage or person. Items whose stage closed are placed again first (Pro). */
+  async recall(a: { query?: string; kind?: VaultKind; stage?: string; person?: string; include?: 'open' | 'all' }): Promise<Reply> {
+    const path = await this.store.getPath();
+    let items = await this.store.listVault();
+    const loose = items.filter(v => needsPlacing(v, path) && v.placed_by !== 'agent').sort((x, y) => x.created_at.localeCompare(y.created_at)).slice(0, 8);
+    if (loose.length && path.stages.some(s => isOpen(s.status))) {
+      const r = await this.placeItems(loose, path, await this.context());
+      if (r.available && r.value) items = await this.store.listVault();
+    }
+    let views = itemViews(items, path);
+    const total = views.length;
+    if (a.include !== 'all') views = views.filter(v => v.state !== 'done' && v.state !== 'let_go');
+    if (a.kind) views = views.filter(v => v.kind === a.kind);
+    if (a.stage) views = views.filter(v => v.stage?.id === a.stage);
+    const byId = new Map(items.map(i => [i.id, i]));
+    if (a.person) views = views.filter(v => aboutPerson(byId.get(v.id)!, a.person!));
+    if (a.query?.trim()) views = views.filter(v => matches(byId.get(v.id)!, a.query!));
+    const shown = views.slice(0, 50);
+    const fits = views.filter(v => v.state === 'fits_now');
+    const filtered = !!(a.query || a.kind || a.stage || a.person);
+    const speak = !total ? 'The vault is empty. When an idea, a person, a decision or a note about the aim comes up, remember it.'
+      : !views.length ? `Nothing in the vault matches${a.query ? ` "${a.query}"` : ''}${a.person ? ` about ${a.person}` : ''}.`
+        : `${views.length} item${views.length === 1 ? '' : 's'}${filtered ? ' found' : ' in the vault'}${fits.length ? `; fit${fits.length === 1 ? 's' : ''} the current stage now: ${fits.slice(0, 3).map(v => quote(v.text, 60)).join('; ')}` : ''}.${views.length > shown.length ? ` Showing the first ${shown.length}.` : ''}`;
+    return done(speak, { items: shown, count: views.length });
+  }
+
+  async editMemory(a: { id: string; text?: string; kind?: VaultKind; name?: string | null; people?: string[]; stage?: string | null; track?: string | null; fit?: string; status?: IdeaStatus; step?: string | null }): Promise<Reply> {
+    const item = await this.store.getVaultItem(a.id);
+    if (!item) return refused(`No item ${a.id} in the vault. recall shows the ids.`, { code: 'not_found' });
+    const path = await this.store.getPath();
+    const ctx = await this.context();
+    const said: string[] = [];
+    let reviewed_by;
+    const changes: Change[] = [];
+    if (a.status !== undefined || a.step !== undefined) {
+      if ((a.kind ?? item.kind) !== 'idea') return needsChanges([{ field: 'status', problem: 'status and step are for ideas only.', example: '{"kind": "idea"}' }]);
+      if (a.step) {
+        const st = path.steps.find(s => s.id === a.step);
+        if (!st) return needsChanges([{ field: 'step', problem: `No step ${a.step}; step ids come from get_path.`, example: '' }]);
+        item.step = st.id;
+        if (!a.status) item.status = 'taken';
+      } else if (a.step === null) item.step = null;
+      if (a.status) item.status = a.status;
+      this.rules.rule('vault.idea_status');
+      said.push({ waiting: 'Back in the vault.', taken: 'Taken into the path.', done: 'Marked as made real.', let_go: 'Let go: it stays as history, out of the way.' }[item.status!]);
+    }
+    const textChanged = a.text !== undefined && a.text.trim() !== item.text;
+    const placing = a.stage !== undefined || a.track !== undefined;
+    if (textChanged || placing || a.kind !== undefined || a.name !== undefined || a.people !== undefined) {
+      const r = await this.gate.review(memorySpec(this.rules, { tool: 'edit_memory', path, askKind: false }), {
+        text: a.text ?? item.text, kind: a.kind ?? item.kind, name: a.name !== undefined ? a.name : item.name, people: a.people ?? item.people,
+        stage: placing ? a.stage ?? null : null, track: placing ? a.track ?? null : null, fit: a.fit,
+      }, textChanged ? ctx : { ...ctx, aim: null });
+      if (!r.ok) return r.reply;
+      const f = r.fields;
+      Object.assign(item, { text: f.text, kind: f.kind, name: f.name ?? null, people: f.people ?? [] });
+      if (item.kind === 'idea' && item.status === null) item.status = 'waiting';
+      if (item.kind !== 'idea') Object.assign(item, { status: null, step: null });
+      if (placing) {
+        if (!f.stage && !f.track) Object.assign(item, { stage: null, track: null, fit: f.fit ?? '', placed_by: null });
+        else {
+          const st = f.stage ? path.stages.find(x => x.id === f.stage) : null;
+          Object.assign(item, { stage: f.stage ?? null, track: f.track ?? null, fit: f.fit || (st ? `Comes up in "${st.title}".` : ''), placed_by: 'agent' });
+        }
+      }
+      if (textChanged) item.judged_by = r.judged_by;
+      reviewed_by = r.reviewed_by;
+      changes.push(...r.changes);
+      said.push(textChanged ? 'Updated the words.' : placing ? 'Placed.' : 'Updated.');
+    } else if (a.fit !== undefined) { item.fit = normWhat(a.fit).slice(0, 240); said.push('Updated why it fits.'); }
+    if (!said.length) return needsChanges([{ field: 'text', problem: 'Say what changes: text, kind, name, people, stage/track with fit, or (ideas) status and step.', example: '{"status": "let_go"}' }]);
+    item.updated_at = this.now().toISOString();
+    await this.store.saveVaultItem(item);
+    // New words from someone who did not place it: AimYear places it again (Pro).
+    if (textChanged && !placing && item.placed_by !== 'agent' && (item.kind !== 'idea' || item.status === 'waiting')) await this.placeItems([item], path, ctx);
+    const v = itemViews([item], path)[0];
+    return saved(`${said.join(' ')} ${quote(item.text)}.${v.state === 'fits_now' || v.state === 'waiting' ? ` ${whereWords(v)}` : ''}`, changes, { item: v }, reviewed_by);
+  }
+
+  async forget(id: string): Promise<Reply> {
+    const item = await this.store.getVaultItem(id);
+    if (!item) return refused(`No item ${id} in the vault. recall shows the ids.`, { code: 'not_found' });
+    await this.store.deleteVaultItem(id);
+    return done(`Forgotten: ${quote(item.text)}.${item.kind === 'idea' ? ' (To keep an idea as history instead, edit_memory status let_go.)' : ''}`, { forgotten: id });
   }
 
   // ---------- the brief ----------
@@ -495,6 +651,7 @@ export class V4Service {
       this.store.getAim(), this.store.getTimer(), this.weekLine(s, today), this.store.listEntries(today, today),
       this.store.getWeekShape(), this.store.getDayShape(today), this.store.getPath(),
     ]);
+    const ideasNow = itemViews((await this.store.listVault()).filter(v => v.kind === 'idea'), path).filter(v => v.state === 'fits_now').slice(0, 3);
     const current = currentStages(path).map(st => {
       const next = nextStepOf(path, st.id);
       return { track: st.track ? path.tracks.find(t => t.id === st.track)?.title ?? null : null, stage: { id: st.id, title: st.title, kind: st.kind, value: st.value, target: st.target, due: st.due }, next_step: next ? { id: next.id, title: next.title, hard: next.hard } : null };
@@ -512,12 +669,14 @@ export class V4Service {
       running.length ? `Running: ${running.map(r => `"${r.what}"`).join(', ')}.` : 'Nothing runs now.',
       `Today: ${todayEntries.length} entr${todayEntries.length === 1 ? 'y' : 'ies'}${todayEntries.length ? `, ${aimToday} toward the aim` : ''}.`,
       weekSentence(week),
+      ideasNow.length ? `${ideasNow.length === 1 ? 'An idea fits' : `${ideasNow.length} ideas fit`} the current stage: ${ideasNow.map(v => quote(v.text, 60)).join('; ')}.` : '',
       dayShape?.level && dayShape.level !== 'usual' ? `Today is marked ${dayShape.level}.` : '',
     ].filter(Boolean);
     return done(parts.join(' '), {
       today,
       aim: aim ? { title: aim.title, kind: aim.kind, metric: aim.metric ?? null, value: aim.value ?? aim.baseline ?? null, target: aim.target ?? null, deadline: aim.deadline, pace: aimPace(aim, today) } : null,
       path: { current },
+      ideas_now: ideasNow.map(v => ({ id: v.id, text: v.text, stage: v.stage, fit: v.fit })),
       running,
       today_entries: todayEntries.map(e => view(e, quiet)),
       week,
@@ -551,4 +710,11 @@ function replacementWords(p: unknown) {
   if (!r) return '';
   if (r.available && r.value?.proposal) return ` AimYear proposes instead: "${r.value.proposal}" (${r.value.why}). Ask the person; if yes, add it with set_path or edit_step replaced_by.`;
   return ' Ask the person what replaces it (a different way to the same stage, on the hard part), then add it with set_path.';
+}
+
+function whereWords(v: ItemView) {
+  if (v.state === 'fits_now') return `It fits now: the current stage is "${v.stage!.title}".`;
+  if (v.state === 'waiting' && v.stage) return `It comes up when "${v.stage.title}" is the current stage${v.track ? ` of ${v.track.title}` : ''}.`;
+  if (v.state === 'waiting' && v.track) return `It waits in the track ${v.track.title}.`;
+  return '';
 }

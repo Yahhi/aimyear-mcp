@@ -6,7 +6,7 @@ import { MemoryGateLog } from '../src/v4/gate/log.js';
 import { rules } from '../src/v4/rules.js';
 import { V4Service } from '../src/v4/service.js';
 import { EMPTY_TIMER, type V4Store } from '../src/v4/store.js';
-import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Step, type Timer, type V4Aim, type V4Settings, type WeekShape } from '../src/v4/types.js';
+import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Step, type Timer, type V4Aim, type V4Settings, type VaultItem, type WeekShape } from '../src/v4/types.js';
 import { openStepsForJudging } from '../src/v4/path.js';
 import type { StyleDoc, StyleSource } from '../src/v4/styles.js';
 
@@ -17,6 +17,7 @@ export class MemoryV4Store implements V4Store {
   path: Path = EMPTY_PATH();
   progress = new Map<string, Progress>();
   entries = new Map<string, Entry>();
+  vault = new Map<string, VaultItem>();
   timer: Timer = EMPTY_TIMER();
   week: WeekShape | null = null;
   days = new Map<string, DayShape>();
@@ -35,6 +36,10 @@ export class MemoryV4Store implements V4Store {
   async getOpenSteps() { return openStepsForJudging(this.path); }
   async saveProgress(p: Progress) { this.progress.set(p.id, structuredClone(p)); this.writes++; }
   async listProgress(target?: string) { return [...this.progress.values()].filter(p => !target || p.target === target).sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at)).map(p => structuredClone(p)); }
+  async getVaultItem(id: string) { const v = this.vault.get(id); return v ? structuredClone(v) : null; }
+  async saveVaultItem(v: VaultItem) { this.vault.set(v.id, structuredClone(v)); this.writes++; }
+  async deleteVaultItem(id: string) { this.vault.delete(id); this.writes++; }
+  async listVault() { return [...this.vault.values()].map(v => structuredClone(v)); }
   async getEntry(id: string) { const e = this.entries.get(id); return e ? structuredClone(e) : null; }
   async saveEntry(e: Entry) { this.entries.set(e.id, structuredClone(e)); this.writes++; }
   async deleteEntry(id: string) { this.entries.delete(id); this.writes++; }

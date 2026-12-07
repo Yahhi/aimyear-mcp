@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { daysBetween, isValidDate } from '../../dates.js';
 import { needsChanges, refused, type Change, type Request } from '../envelope.js';
 import type { RuleBook } from '../rules.js';
-import { isOpen, type Area, type Path, type Stage, type Status, type Step, type Track, type V4Aim } from '../types.js';
+import { isOpen, VAULT_KINDS, type Area, type Path, type Stage, type Status, type Step, type Track, type V4Aim, type VaultKind } from '../types.js';
 import { askFrom, sure, type Spec } from './gate.js';
 import type { Questions } from './jev.js';
 import { normWhat } from './specs.js';
@@ -272,5 +272,51 @@ export function progressSpec(rules: RuleBook, opts: { today: string; aim: V4Aim 
     questions: () => ({}),
     jevSettles: () => true,
     apply: f => ({ fields: f, changes: [] }),
+  };
+}
+
+// ---------- the aim vault ----------
+
+export const VAULT_TEXT_MAX = 2000;
+export interface MemoryDraft { text: string; kind?: VaultKind; name?: string | null; people?: string[]; stage?: string | null; track?: string | null; fit?: string }
+
+/** remember / edit_memory with new words (rules vault.on_topic, vault.kind). */
+export function memorySpec(rules: RuleBook, opts: { tool: 'remember' | 'edit_memory'; path: Path; askKind: boolean }): Spec<MemoryDraft> {
+  return {
+    kind: 'memory', tool: opts.tool, saveUnjudged: true,
+    task: 'Check an item for the aim vault (rules method.thematic, vault.on_topic, vault.kind). Off-topic content is not stored: redirect it and say where it belongs. Answer the kind when asked.',
+    describe: f => ({ text: f.text, kind: f.kind ?? null, name: f.name ?? null, people: f.people ?? [] }),
+    code(f) {
+      rules.rule('vault.on_topic');
+      const text = (f.text ?? '').replace(/[ \t]+/g, ' ').trim();
+      if (!text) return one(['vault.on_topic'], { field: 'text', problem: 'Say what to remember: the text is empty.', example: 'Joey from Prisma: wants a pilot after their Q1 planning, call him on Jan 12' });
+      if (text.length > VAULT_TEXT_MAX) return one(['vault.on_topic'], { field: 'text', problem: `At most ${VAULT_TEXT_MAX} characters; keep a longer note as two items.`, example: '' });
+      const people = (f.people ?? []).map(normWhat).filter(Boolean);
+      if (people.length > 10 || people.some(p => p.length > 120)) return one(['vault.on_topic'], { field: 'people', problem: 'Up to 10 names, each short.', example: '["Joey (Prisma)"]' });
+      const name = f.name ? normWhat(f.name).slice(0, 120) : null;
+      let stage: string | null | undefined = f.stage, track: string | null | undefined = f.track;
+      if (stage) {
+        const st = opts.path.stages.find(x => x.id === stage);
+        if (!st) return one(['vault.placement'], { field: 'stage', problem: `No stage ${stage}; stage ids come from get_path.`, example: opts.path.stages.find(x => isOpen(x.status))?.id ?? '' });
+        if (!isOpen(st.status)) return one(['vault.placement'], { field: 'stage', problem: `"${st.title}" is ${st.status}: place it on an open stage, or leave stage out.`, example: opts.path.stages.find(x => isOpen(x.status))?.id ?? '' });
+        track = st.track;
+      } else if (track) {
+        const t = opts.path.tracks.find(x => x.id === track || x.title.toLowerCase() === track!.toLowerCase());
+        if (!t) return one(['vault.placement'], { field: 'track', problem: `No track "${track}" in the path.`, example: opts.path.tracks.map(x => x.id).join(', ') });
+        track = t.id;
+      }
+      return { ok: true, fields: { ...f, text, name, people, stage, track, fit: f.fit !== undefined ? normWhat(f.fit).slice(0, 240) : undefined }, changes: [] };
+    },
+    questions(f, ctx) {
+      const qs: Questions = {};
+      if (ctx.aim) qs.on_topic = askFrom(rules, 'vault.on_topic', `The item to judge: "${f.text.slice(0, 1500)}".`);
+      if (opts.askKind) qs.kind = { type: 'choice', instructions: `${rules.rule('vault.kind').text}\n\nThe item: "${f.text.slice(0, 1500)}".`, criteria: { idea: 'An idea: something to try toward the aim.', person: 'A person who matters for the aim, and what was said or agreed.', decision: 'A decision about the aim or the path, and why.', note: 'Anything else worth keeping for the aim.' } };
+      return qs;
+    },
+    jevSettles: (a, th) => sure(a, Object.keys(a), th) && (!a.on_topic || a.on_topic.answer === true),
+    apply(f, ans) {
+      const kind = f.kind ?? (typeof ans.kind === 'string' && (VAULT_KINDS as readonly string[]).includes(ans.kind) ? ans.kind as VaultKind : 'note');
+      return { fields: { ...f, kind }, changes: [] };
+    },
   };
 }
