@@ -3,6 +3,8 @@
  * New names, no aliases for the old ones. Every tool answers with the envelope
  * (src/v4/envelope.ts); every write passes the gate first.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import * as problems from '../problems.js';
@@ -11,6 +13,10 @@ import { V4_TOOLS } from './access.js';
 import type { V4Service } from './service.js';
 import { PERIODS } from './review.js';
 import { AREAS, DAY_LEVELS, IDEA_STATUSES, TRACKINGS, VAULT_KINDS, VAULT_SOURCES, WEEKDAYS } from './types.js';
+
+/** The /aim skill for the v4 tools (skills/aim-v4/SKILL.md; it replaces skills/aim at cutover). */
+export const V4_SKILL = readFileSync(fileURLToPath(new URL('../../skills/aim-v4/SKILL.md', import.meta.url)), 'utf8');
+const v4SkillBody = V4_SKILL.replace(/^---\n[\s\S]*?\n---\n+/, '');
 
 export const V4_INSTRUCTIONS = `AimYear keeps one person's big aim for the year and an honest record of what moved toward it. Every tool acts as the signed-in person.
 
@@ -21,6 +27,8 @@ The record: an entry is one fact of work that already happened. A move (add_entr
 The week's shape: describe_week once, from the person's words (busy time, free blocks, meetings toward the aim); describe_day only when a day differs (lighter, fuller, none, or free blocks from your own calendar). AimYear stores busy time without titles.
 
 Every reply has result: done, done_with_changes (saved, but AimYear changed something: tell the person what changed), needs_changes (not saved: fix what requests lists and call again) or refused (say the reason; for off-topic content, belongs says where it goes instead). A well-formed request can still be refused by AimYear's reviewer. Every reply has speak: say it in your own words. When a result has quiet_numbers: true, speak in words, moves and days only, never minutes or percentages.
+
+The method behind these tools (a countable aim, stages by readiness, hard first, an honest record, a weekly target) is the prompt "aim", also the resource aimyear://skill/aim. If the client has no /aim skill for these tools, read it once per session.
 
 ${problems.INSTRUCTIONS}`;
 
@@ -186,6 +194,13 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
   t('get_review', 'A day, a week (default) or a month: the facts (days toward the aim against the weekly target, entries toward the aim, how many on the hard part, steps done and stopped, stages and their values, how the number moved), then the verdict: on_track, behind (with the step that would move the number most) or not_working (this way has had weeks of effort and no outcome: an alternative from the vault, or the question to ask), and what to push first. The facts are free; the verdict and push_first are Pro.', {
     period: z.enum(PERIODS).optional(), date: date.optional().describe('a date in the period; default today'),
   }, a => s.getReview(a));
+
+  // ---- the method: the /aim skill as a prompt and a resource, public (no person's data) ----
+  server.registerPrompt('aim', { description: 'The AimYear method (the /aim skill for these tools): the aim, the path, the vault, the record, reviews. Load it once per session when no /aim skill is installed.' }, () => ({
+    messages: [{ role: 'user', content: { type: 'text', text: `Use this method with the AimYear tools for the rest of this session.\n\n${v4SkillBody}` } }],
+  }));
+  server.registerResource('aim-skill', 'aimyear://skill/aim', { title: 'The /aim skill', description: 'The AimYear method as a skill file (SKILL.md) for these tools. Install it as ~/.claude/skills/aim/SKILL.md or read it before setting an aim.', mimeType: 'text/markdown' },
+    async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: V4_SKILL }] }));
 
   // ---- feedback to the maintainers (src/problems.ts), the same tool as the current service ----
   server.registerTool(problems.FEEDBACK_TOOL, {

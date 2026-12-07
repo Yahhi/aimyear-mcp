@@ -333,3 +333,18 @@ The drain logs `evt: problems_drain` with the HTTP statuses.
 
 Call analytics: `scripts/mcp-calls.sh [1d]` prints calls per tool and the call sequences
 per person and client.
+
+## v4 (the redesigned backend, staging)
+
+A separate service from the same image (`proposals/backend-redesign.md` in the AimYear
+project): `src/v4/`, entry `dist/v4/index.js` (`npm run dev:v4`, `npm run start:v4`), its own
+tool surface and its own Firestore root `v4/main/users/{uid}/...` (`AIMYEAR_V4_ROOT`). It
+never reads or writes the old layout. The rules every write is checked against are in
+`rules/aimyear-rules.md`; the gate's levels are code, JEV (TypeSafe, `TYPESAFE_API_KEY` from
+the secret `typesafe-api-key`, `TYPESAFE_MODEL` default `jev-latest`), Claude Haiku and Claude
+Opus through the same federation as WIP matching. Every gate decision and reasoned answer is
+logged to `v4/main/gate_log` and as `evt: gate_decision` lines. The /aim skill for these tools
+is `skills/aim-v4/SKILL.md`, served as the `aim` prompt and `aimyear://skill/aim`.
+
+Deploy to staging (Cloud Run service `aimyear-mcp-v4`, europe-west1): `scripts/deploy-v4-staging.sh`.
+Tests: `test/v4-*.test.ts` (fakes for the store, JEV and Claude; no network).

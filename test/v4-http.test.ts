@@ -71,3 +71,20 @@ test('health names the version and the rules version', async () => {
     assert.match(r.rules, /^2026-12-07\.1\+/);
   } finally { await s.close(); }
 });
+
+test('the v4 /aim skill: served without sign-in as the "aim" prompt and resource; it names every v4 tool and no old one', async () => {
+  const { V4_SKILL } = await import('../src/v4/tools.js');
+  for (const name of Object.keys(V4_TOOLS)) assert.match(V4_SKILL, new RegExp(`\\b${name}\\b`), `the skill does not mention ${name}`);
+  for (const old of ['get_now', 'add_move', 'add_session', 'start_session', 'stop_session', 'set_goal', 'check_goal_draft', 'set_milestones', 'add_steps', 'get_planning_context', 'summarize_week', 'add_idea']) {
+    assert.doesNotMatch(V4_SKILL, new RegExp(`\\b${old}\\b`), `the skill still names the old tool ${old}`);
+  }
+  const s = await start();
+  try {
+    const p = await rpc(`${s.url}/mcp`, call(1, 'prompts/get', { name: 'aim' }));
+    assert.equal(p.status, 200);
+    assert.match(p.json.result.messages[0].content.text, /^Use this method/);
+    assert.match(p.json.result.messages[0].content.text, /Start every chat with get_brief/);
+    const r = await rpc(`${s.url}/mcp`, call(2, 'resources/read', { uri: 'aimyear://skill/aim' }));
+    assert.equal(r.json.result.contents[0].text, V4_SKILL);
+  } finally { await s.close(); }
+});
