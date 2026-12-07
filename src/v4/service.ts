@@ -37,10 +37,8 @@ export interface ServiceDeps {
   onEntry?: (e: Entry, s: V4Settings, svc: V4Service) => Promise<{ speak: string; data: Record<string, unknown> } | null>;
   /** After a session starts or stops: the pushes for the timer (src/v4/push.ts syncTimer). */
   onTimer?: (svc: V4Service) => Promise<unknown>;
-  /** After settings change: the weekly review email is queued or dropped (src/v4/weekly.ts). */
+  /** After settings change: the weekly review email and the nudges are queued, moved or dropped (src/v4/weekly.ts armSchedules). */
   onSettings?: (s: V4Settings, svc: V4Service) => Promise<void>;
-  /** After get_brief (the start of a chat): the weekly review email is kept queued (src/v4/weekly.ts). */
-  onBrief?: (s: V4Settings, svc: V4Service) => Promise<void>;
 }
 
 /** Settings as tools show them (the style stays out: not exposed to the person's AI). */
@@ -815,7 +813,6 @@ export class V4Service {
     const usual = (weekShape?.blocks ?? []).filter(b => b.days.includes(weekday)).map(({ days: _d, ...b }) => b);
     const running = timer.running.map(r => ({ ...r, ...(quiet ? {} : { minutes_so_far: Math.max(0, Math.round((now.getTime() - Date.parse(r.started_at)) / 60_000)) }) }));
     const verdict = await this.verdict(s, today, false);
-    await this.deps.onBrief?.(s, this).catch(e => console.error('[get_brief] after-brief failed', (e as Error).message));
     const plan = await new V4Plans(this).dayView(today);
     const routinesOpen = plan.routines.filter(r => !r.done);
     const aimToday = todayEntries.filter(e => e.toward_aim).length;

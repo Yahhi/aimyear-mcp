@@ -70,7 +70,7 @@ export function instrument(transport: Transport, body: unknown, ctx: CallContext
           if (error) err = `rpc_${error.code}`;
           else if (toolError) {
             const text = String((msg as any).result?.content?.[0]?.text ?? '');
-            err = /Sign in to AimYear/.test(text) ? 'not_signed_in' : /Input validation error/.test(text) ? 'invalid_arguments' : 'tool_error';
+            err = /Sign in to AimYear/.test(text) ? 'not_signed_in' : /Input validation error|"code":"invalid_arguments"/.test(text) ? 'invalid_arguments' : 'tool_error';
           }
           emit({ ...ctx, method: s.method, tool: s.tool, args: s.args, ok: !error && !toolError, err, ms: Date.now() - s.t0, seq: s.seq });
           // problems.dev (src/problems.ts): into the outbox before the answer leaves, bounded,
@@ -110,7 +110,7 @@ export async function logModern(body: unknown, answer: string, ctx: CallContext,
       else if (error) err = `rpc_${error.code}`;
       else if (toolError) {
         const text = String(reply.result?.content?.[0]?.text ?? '');
-        err = /Sign in to AimYear/.test(text) ? 'not_signed_in' : /Input validation error/.test(text) ? 'invalid_arguments' : 'tool_error';
+        err = /Sign in to AimYear/.test(text) ? 'not_signed_in' : /Input validation error|"code":"invalid_arguments"/.test(text) ? 'invalid_arguments' : 'tool_error';
       }
       const ok = err === null;
       emit({ ...ctx, ...(app ? { app } : {}), ...(proto ? { proto } : {}), method: m.method, tool: isCall ? String(m.params?.name ?? '') : null, args: isCall ? summariseArgs(m.params?.arguments) : null, ok, err, ms, seq });

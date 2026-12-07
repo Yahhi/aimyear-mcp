@@ -199,3 +199,23 @@ test('routes: /devices is the app\'s and Pro\'s; POST /tick needs the scheduler\
     assert.ok('pushes' in (await t.json()));
   } finally { await new Promise<void>(r => server.close(() => r())); }
 });
+
+test('get_brief queues nothing (it is read-only); an entry or a settings change queues the Sunday email and the nudges', async () => {
+  const { armSchedules } = await import('../src/v4/weekly.js');
+  const { reviewPendingId } = await import('../src/v4/pending.js');
+  const pending = new MemoryPending();
+  const s = setup({ jev: sureJev(), isPro: true,
+    onEntry: async (_e, st, svc) => { await armSchedules(svc, pending, st, NOW); return null; },
+    onSettings: async (st, svc) => { await armSchedules(svc, pending, st, NOW); } });
+  await s.store.saveDevice({ id: deviceId('android-token-9'), token: 'android-token-9', platform: 'android' } as any);
+  await s.svc.getBrief();
+  assert.equal(pending.items.size, 0, 'get_brief wrote nothing to the queue');
+  await s.svc.addEntry({ what: 'Emailed 3 founders from the waitlist; 1 replied' });
+  assert.ok(pending.items.get(morningPendingId('u1')), 'the morning nudge is queued after an entry');
+  assert.ok(pending.items.get(sundayPendingId('u1')), 'the Sunday verdict is queued');
+  assert.ok(pending.items.get(reviewPendingId('u1')), 'the Sunday email is queued');
+  pending.items.clear();
+  await s.svc.setSettings({ weekly_review_email: false } as any);
+  assert.ok(pending.items.get(morningPendingId('u1')), 'a settings change queues the nudges again');
+  assert.equal(pending.items.get(reviewPendingId('u1')), undefined, 'the email stays off when turned off');
+});

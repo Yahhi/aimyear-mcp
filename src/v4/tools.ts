@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import * as problems from '../problems.js';
-import { REVIEWED } from './envelope.js';
+import { needsChanges, REVIEWED } from './envelope.js';
 import { V4_TOOLS } from './access.js';
 import type { V4Service } from './service.js';
 import { V4Plans } from './plan.js';
@@ -65,12 +65,43 @@ const annotations = (name: string) => {
 
 const text = (x: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x) }] });
 
+/** Argument names of the old server (src/tools.ts) and what v4 calls them: a request says which to use. */
+const OLD_NAMES: Record<string, string> = { itemId: 'id', stepId: 'id', sessionId: 'session_id', milestoneId: 'stage_id', entryId: 'id', moveId: 'id' };
+
+/** Arguments that did not match the schema: carried to the handler, which answers with the envelope. */
+const INVALID = Symbol('invalid arguments');
+
+/** A schema mismatch as needs_changes: each wrong field with what is wrong and the field's own description as the example. */
+function invalidReply(shape: Record<string, z.ZodTypeAny>, raw: unknown, issues: readonly z.core.$ZodIssue[]) {
+  const sent = raw && typeof raw === 'object' ? Object.keys(raw as object) : [];
+  const requests = issues.slice(0, 10).map(i => {
+    const field = i.path.map(String).join('.') || 'arguments';
+    const top = String(i.path[0] ?? '');
+    const old = sent.find(k => OLD_NAMES[k] === top && !(top in (raw as object)));
+    const problem = old ? `Send ${top}, not ${old} (${old} is the old AimYear server's name).` : `${field}: ${i.message}.`;
+    return { field, problem, example: shape[top]?.description ?? '' };
+  });
+  return { ...needsChanges(requests, `Not sent right, nothing changed: ${requests.map(r => r.problem).join(' ')} Fix the arguments and call again.`), code: 'invalid_arguments' };
+}
+
 /** svc is null for an anonymous caller: the tools are listed, and every call is refused. */
 export function registerV4Tools(server: McpServer, svc: V4Service | null, who = '', account: V4Account | null = null, posting: V4Posting | null = null) {
+  // The SDK answers a schema mismatch with a bare "MCP error -32602" text. For v4's own tools the
+  // arguments go on to the handler marked INVALID, and the answer is the envelope (needs_changes).
+  const enveloped = new Set<string>();
+  const sdk = server as unknown as { validateToolInput: (tool: { inputSchema?: z.ZodTypeAny }, args: unknown, name: string) => Promise<unknown> };
+  const original = sdk.validateToolInput.bind(server);
+  sdk.validateToolInput = async (tool, args, name) => {
+    if (!enveloped.has(name) || !tool.inputSchema) return original(tool, args, name);
+    const r = await tool.inputSchema.safeParseAsync(args ?? {});
+    return r.success ? r.data : { [INVALID]: { raw: args, issues: r.error.issues } };
+  };
   const t = (name: string, description: string, shape: Record<string, z.ZodTypeAny>, fn: (a: any) => Promise<unknown>) => {
     if (!V4_TOOLS[name]) throw new Error(`v4: ${name} has no entry in src/v4/access.ts`);
+    enveloped.add(name);
     server.registerTool(name, { title: titleOf(name), description, inputSchema: shape, annotations: annotations(name) }, async (args: any) => {
       if (!svc) { const msg = 'Sign in to AimYear first: this tool acts on your own aim and record.'; return { ...text({ result: 'refused', reason: msg, speak: msg }), isError: true }; }
+      if (args?.[INVALID]) return { ...text(invalidReply(shape, args[INVALID].raw, args[INVALID].issues)), isError: true };
       try { return text(await fn(args ?? {})); } catch (e) {
         // An unexpected failure: never the person's words in the message, only what went wrong.
         console.error(`[v4 ${name}] failed`, (e as Error).name, (e as Error).message?.slice(0, 200));

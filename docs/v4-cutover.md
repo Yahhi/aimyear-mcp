@@ -75,7 +75,15 @@ at the same time. Options for Valentina:
 8. Update the `/aim` skill everywhere it is installed (`skills/aim` in this repo becomes
    `skills/aim-v4`; the AimYear plugin for Claude Code, the ChatGPT plugin, Codex) and the
    landing page's tool list.
-9. Rollback: move the domain mapping back to `aimyear-mcp`. Writes made in v4 meanwhile stay
+9. Republish the MCP Registry entry (`io.github.Yahhi/aimyear-mcp`) right after the domain
+   moves: `server.json` already says 0.17.0 and `https://mcp.aimyear.com/mcp`. Add the
+   `mcp-surface/1` block under `_meta` → `io.modelcontextprotocol.registry/publisher-provided`
+   with the hash from `surface-v4.lock.json` (`npm run surface-lock-v4` writes it; the test
+   `test/surface-v4.test.ts` fails when the surface changes without a new V4_VERSION). Until
+   then the Registry says 0.12.1, which is behind even the old server (0.16.0): the worklore
+   checkup of 2026-12-07 reported that as C6 FAIL. Not published before cutover, because the
+   entry describes what `mcp.aimyear.com` serves.
+10. Rollback: move the domain mapping back to `aimyear-mcp`. Writes made in v4 meanwhile stay
    in `v4/main` and are not seen by the old service.
 
 ## What the app needs (v2 app, all platforms)

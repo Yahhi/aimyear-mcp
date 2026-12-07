@@ -26,7 +26,7 @@ import { initFirestore } from '../store.js';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { V4Account } from './account.js';
 import { deleteV4Account, firestoreV4Delete, type V4DeleteBackend } from './delete.js';
-import { armNudges, PLATFORMS, realPushSender, registerDevice, reportLive, syncTimer, unregisterDevice, type Platform, type PushDeps } from './push.js';
+import { PLATFORMS, realPushSender, registerDevice, reportLive, syncTimer, unregisterDevice, type Platform, type PushDeps } from './push.js';
 import { OAuth2Client } from 'google-auth-library';
 import { v4Pro } from './pro.js';
 import { firestorePending } from './pending.js';
@@ -34,7 +34,7 @@ import { realClients, V4Posting, type PostingDeps } from './posting.js';
 import { v4Tick } from './tick.js';
 import { CaptureError, V4Capture } from './capture.js';
 import { googleSpeechFromEnv, SPEECH_MAX_BYTES, SpeechRefused, SpeechUnavailable, type SpeechToText } from './speech.js';
-import { armWeeklyReview, type WeeklyDeps } from './weekly.js';
+import { armSchedules, type WeeklyDeps } from './weekly.js';
 import { DEFAULT_FROM, sesSender } from '../review/deliver.js';
 import { unsubscribeKey, unsubscribePage, verifyUnsubscribeToken } from '../review/unsubscribe.js';
 import { VERSION } from '../version.js';
@@ -48,7 +48,8 @@ import { FirestoreV4Store, firestoreStyles, v4Root } from './store.js';
 import { stylesEnabled } from './styles.js';
 import { registerV4Tools, V4_INSTRUCTIONS, V4_TOOL_NAMES } from './tools.js';
 
-export const V4_VERSION = `${VERSION}-v4.5`;
+/** v4's own release: above the old server's 0.16.0, recorded in surface-v4.lock.json (test/surface-v4.test.ts). */
+export const V4_VERSION = '0.17.0';
 
 export function buildV4Server(svc: V4Service | null, who = '', account: V4Account | null = null, posting: V4Posting | null = null): McpServer {
   const server = new McpServer({ name: 'aimyear', version: V4_VERSION }, { instructions: V4_INSTRUCTIONS });
@@ -78,9 +79,13 @@ export function productionServices() {
   return (uid: string) => new V4Service({
     store: new FirestoreV4Store(uid, initFirestore(), root), gate, isPro: u => v4Pro(root).isPro(u),
     styles, stylesEnabled: stylesEnabled(), defaultTimezone: process.env.AIMYEAR_TZ,
-    onEntry: (e, st, svc) => new V4Posting(svc, productionPosting()).onEntry(e, st),
-    onSettings: async (st, svc) => { await armWeeklyReview(svc, productionPosting().pending, st, new Date()); },
-    onBrief: async (st, svc) => { await armWeeklyReview(svc, productionPosting().pending, st, new Date()); await armNudges(svc, productionPosting().pending, st, new Date()); },
+    // get_brief is read-only: the Sunday email and the nudges are queued on writes instead (an entry,
+    // a settings change, device registration, Pro starting) and re-queued by /tick after each delivery.
+    onEntry: async (e, st, svc) => {
+      await armSchedules(svc, productionPosting().pending, st, new Date()).catch(err => console.error('[v4 entry] arming failed', (err as Error).message));
+      return new V4Posting(svc, productionPosting()).onEntry(e, st);
+    },
+    onSettings: async (st, svc) => { await armSchedules(svc, productionPosting().pending, st, new Date()); },
     onTimer: svc => syncTimer(svc, productionPush()),
   });
 }
@@ -178,7 +183,7 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     serviceFor: svcFor, pending: postingDeps().pending, isPro: u => proCheck().isPro(u), emailOf: emailFor,
     sender: sesSender(), baseUrl, key: unsubKey, from: process.env.AIMYEAR_REVIEW_FROM?.trim() || DEFAULT_FROM,
   }));
-  const onProChange = afterProChange ?? (async (uid: string) => { const svc = svcFor(uid); await armWeeklyReview(svc, postingDeps().pending, await svc.settings(), new Date()); });
+  const onProChange = afterProChange ?? (async (uid: string) => { const svc = svcFor(uid); await armSchedules(svc, postingDeps().pending, await svc.settings(), new Date()); });
 
   const app = express();
   app.set('trust proxy', 1);
@@ -285,7 +290,7 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
   const identify = async (token: string): Promise<{ uid: string; via: 'token' | 'firebase' | 'oauth'; client: string; clientId?: string } | null | 'invalid'> => {
     if (!token) return null;
     const uid = tokens.get(token);
-    if (uid) return { uid, via: 'token', client: `token:${token.slice(0, 6)}` };
+    if (uid) return { uid, via: 'token', client: `token:${uid}` };
     if (looksLikeJwt(token)) {
       try {
         const d = await verifyIdToken(token);

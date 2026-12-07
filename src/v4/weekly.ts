@@ -16,6 +16,7 @@ import type { EmailSender } from '../review/deliver.js';
 import { nextReviewDue, reviewWindow } from '../review/schedule.js';
 import { unsubscribeUrl } from '../review/unsubscribe.js';
 import { reviewPendingId, type Pending, type PendingQueue } from './pending.js';
+import { armNudges } from './push.js';
 import type { V4Service } from './service.js';
 import type { Facts } from './review.js';
 import type { V4Settings, Verdict } from './types.js';
@@ -32,6 +33,15 @@ export async function armWeeklyReview(svc: V4Service, pending: PendingQueue, s: 
   const cur = await pending.get(id);
   if (cur?.due_at !== next.dueAt) await pending.save({ id, uid, kind: 'weekly_review', ref: next.week, due_at: next.dueAt });
   return next.dueAt;
+}
+
+/**
+ * Everything queued ahead for one person: the Sunday email and the nudges (src/v4/push.ts).
+ * Called on writes (an entry, settings, Pro starting), never from get_brief, which stays read-only.
+ */
+export async function armSchedules(svc: V4Service, pending: PendingQueue, s: V4Settings, now: Date) {
+  await armWeeklyReview(svc, pending, s, now);
+  await armNudges(svc, pending, s, now);
 }
 
 export interface WeeklyDeps {
@@ -84,7 +94,7 @@ export async function deliverWeekly(p: Pending, deps: WeeklyDeps, now = new Date
   if (s.weekly_review_email === false) return { sent: 0, failed: 0, reason: 'weekly review email is off' };
   const win = reviewWindow(s.timezone, now);
   if (!win.open) return { sent: 0, failed: 0, reason: win.reason, continued: await rearm() };
-  // Free gets none. Not re-armed: Pro (webhook) or the next get_brief arms it again.
+  // Free gets none. Not re-armed: Pro starting (webhook), the next entry or a settings change arms it again.
   if (!(await deps.isPro(p.uid))) return { sent: 0, failed: 0, reason: 'not Pro' };
   if (!(await k.store.getAim())) return { sent: 0, failed: 0, reason: 'no aim set', continued: await rearm() };
   if (!deps.key) return { sent: 0, failed: 0, reason: 'no unsubscribe key on this server (AIMYEAR_SOCIAL_KEY or AIMYEAR_UNSUBSCRIBE_KEY)', continued: await rearm() };

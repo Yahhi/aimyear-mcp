@@ -67,7 +67,7 @@ test('health names the version and the rules version', async () => {
   try {
     const r = await fetch(`${s.url}/health`).then(x => x.json()) as any;
     assert.equal(r.ok, true);
-    assert.match(r.version, /-v4\./);
+    assert.match(r.version, /^\d+\.\d+\.\d+$/);
     assert.match(r.rules, /^2026-12-07\.1\+/);
   } finally { await s.close(); }
 });
