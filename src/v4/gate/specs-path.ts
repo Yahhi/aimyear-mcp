@@ -373,8 +373,8 @@ export interface RoutineInput { id?: string; title: string; minimum?: string | n
 export function routinesSpec(rules: RuleBook, opts: { hasAim: boolean }): Spec<{ routines: RoutineInput[] }> {
   return {
     kind: 'routines', tool: 'set_routines', saveUnjudged: true,
-    task: 'Check routines (rule routine.toward_aim): small steps that repeat. Answer for each whether it moves the person toward the aim.',
-    describe: f => f.routines.map(r => ({ title: r.title, minimum: r.minimum ?? null })),
+    task: 'Check routines (rule routine.toward_aim): small steps that repeat. Answer for each whether it moves the person toward the aim. Routines about other life or other work (paid work, health, family) are saved too: answer no for them; never refuse or redirect the list because a routine is not about the aim.',
+    describe: f => f.routines.map(r => ({ title: r.title, minimum: r.minimum ?? null, area: r.area ?? null })),
     code(f) {
       rules.rule('routine.toward_aim');
       if (f.routines.length > 12) return one(['routine.toward_aim'], { field: 'routines', problem: 'At most 12 routines; keep the few that matter.', example: '' });

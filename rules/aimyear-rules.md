@@ -263,6 +263,10 @@ A routine is a small step that repeats on fixed weekdays, or a count a week ("ta
 a week"), with an optional minimum for a bad day. Ticking it is not an entry; work toward the
 aim is recorded as entries.
 
+A routine that does not feed the aim (paid work for a client, a workout, family time) is still
+saved, with its area: the answer is no, and the routine stays in the day's plan. Never refuse or
+redirect a routine for not moving the aim; refuse only a routine that is not a repeated action.
+
 ## The record
 
 ### entry.fact
