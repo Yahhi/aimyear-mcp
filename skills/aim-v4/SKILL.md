@@ -80,6 +80,8 @@ true, speak in words, moves and days, never minutes or percentages.
 | `/aim week` | `describe_week` once, from the user's words: busy time (stored without titles), free blocks, meetings toward the aim (with titles). |
 | `/aim today lighter` | `describe_day` only when a day differs: lighter, fuller, none, or free blocks from your calendar. |
 | `/aim settings` | `get_settings` / `set_settings`: timezone, `tracking` (time, moves, quiet), `weekly_target`. |
+| `/aim agents` | `list_agents`; `delete_agent` only when the user asks to disconnect one. |
+| `/aim pro` | `get_pro_link`: a one-hour checkout link for the user's own account. After a `pro_required` answer, offer it once. |
 
 **Timers are the user's call.** Start or stop a live timer only when the user asks. Recording
 past work with `add_entry` is always fine. A session under 2 minutes is an accidental start

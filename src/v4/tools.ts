@@ -12,6 +12,7 @@ import { REVIEWED } from './envelope.js';
 import { V4_TOOLS } from './access.js';
 import type { V4Service } from './service.js';
 import { V4Plans } from './plan.js';
+import type { V4Account } from './account.js';
 import { PERIODS } from './review.js';
 import { AREAS, DAY_LEVELS, IDEA_STATUSES, TRACKINGS, VAULT_KINDS, VAULT_SOURCES, WEEKDAYS } from './types.js';
 
@@ -46,6 +47,7 @@ const KINDS: Record<string, Kind> = {
   edit_entry: 'idempotent', set_settings: 'idempotent', describe_week: 'destructive', describe_day: 'idempotent',
   delete_entry: 'destructive',
   get_path: 'read', set_aim: 'idempotent', set_path: 'destructive', edit_step: 'write', edit_stage: 'write', record_progress: 'idempotent',
+  list_agents: 'read', delete_agent: 'destructive', get_pro_link: 'read',
   set_plan: 'idempotent', edit_plan_item: 'idempotent', get_routines: 'read', set_routines: 'destructive',
   get_review: 'read', recall: 'read', remember: 'write', edit_memory: 'idempotent', forget: 'destructive',
 };
@@ -58,7 +60,7 @@ const annotations = (name: string) => {
 const text = (x: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x) }] });
 
 /** svc is null for an anonymous caller: the tools are listed, and every call is refused. */
-export function registerV4Tools(server: McpServer, svc: V4Service | null, who = '') {
+export function registerV4Tools(server: McpServer, svc: V4Service | null, who = '', account: V4Account | null = null) {
   const t = (name: string, description: string, shape: Record<string, z.ZodTypeAny>, fn: (a: any) => Promise<unknown>) => {
     if (!V4_TOOLS[name]) throw new Error(`v4: ${name} has no entry in src/v4/access.ts`);
     server.registerTool(name, { title: titleOf(name), description, inputSchema: shape, annotations: annotations(name) }, async (args: any) => {
@@ -221,6 +223,12 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
       area: area.nullable().optional(),
     })).max(12),
   }, a => plans.setRoutines(a));
+
+  // ---- account (carried over in behaviour) ----
+  const acc = () => { if (!account) throw new Error('no account service'); return account; };
+  t('list_agents', 'The AI apps connected to this AimYear account (Claude, ChatGPT, the AimYear app and others), when each connected and was last active, and which one is this. Changes nothing.', {}, () => acc().listAgents());
+  t('delete_agent', 'Disconnect one AI app from the account (client_id from list_agents), only when the person asks. It can no longer read or change their AimYear until it connects again.', { client_id: z.string().min(1).max(200) }, a => acc().deleteAgent(a.client_id));
+  t('get_pro_link', 'A link where the person buys AimYear Pro on the web, yearly or monthly, without the app. Use it when they ask how to get Pro, or after an answer said pro_required. The link is for this account only and works for an hour. With Pro already, it says so and gives no link. Changes nothing.', {}, () => acc().getProLink());
 
   t('get_review', 'A day, a week (default) or a month: the facts (days toward the aim against the weekly target, entries toward the aim, how many on the hard part, steps done and stopped, stages and their values, how the number moved), then the verdict: on_track, behind (with the step that would move the number most) or not_working (this way has had weeks of effort and no outcome: an alternative from the vault, or the question to ask), and what to push first. The facts are free; the verdict and push_first are Pro.', {
     period: z.enum(PERIODS).optional(), date: date.optional().describe('a date in the period; default today'),

@@ -15,6 +15,7 @@ export const V4_TOOLS: Record<string, Entry> = {
   describe_week: write, describe_day: write,
   get_settings: read, set_settings: write,
   remember: write, recall: read, edit_memory: write, forget: write,
+  list_agents: read, delete_agent: { level: 'auth', why: 'disconnects one of the signed-in person\'s own agents (their OAuth tokens), only when they ask' }, get_pro_link: read,
   set_plan: write, edit_plan_item: write, get_routines: read, set_routines: write,
   set_aim: write, get_path: read, set_path: write, edit_step: write, edit_stage: write, record_progress: write,
   send_feedback: { level: 'auth', why: 'sends the agent\'s note about the tools to the AimYear maintainers through problems.dev, masked for secrets and emails and not tied to the person; reads and changes none of their data' },
@@ -26,6 +27,9 @@ export const V4_ROUTES: Record<string, Entry> = {
   'POST /mcp': { level: 'auth', why: 'MCP endpoint (Bearer: OAuth access token, static token or the app\'s Firebase ID token); public JSON-RPC methods answer without a token' },
   'GET /mcp': { level: 'public', why: '405: stateless, POST only' },
   'DELETE /mcp': { level: 'public', why: '405: stateless, POST only' },
+  'POST /revenuecat/webhook': { level: 'admin', why: 'RevenueCat events (Authorization: REVENUECAT_WEBHOOK_AUTH) keep the Pro status under the v4 root' },
+  'POST /paddle/webhook': { level: 'public', why: 'Paddle events, checked by their signature (PADDLE_WEBHOOK_SECRET); a Pro purchase is posted to RevenueCat' },
+  'GET /pro/checkout': { level: 'public', why: 'the web checkout page; opens only with a signed, one-hour link from get_pro_link' },
   'POST /tick/:token': { level: 'admin', why: 'scheduler: sends the problems.dev outbox' },
   'OAuth (/register, /authorize, /authorize/approve, /token, /revoke, /.well-known/*)': { level: 'public', why: 'the same OAuth 2.1 flow as the current service (src/oauth.ts)' },
 };

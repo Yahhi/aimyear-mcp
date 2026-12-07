@@ -18,8 +18,14 @@ import { instrument, logRefused, type CallContext } from '../calllog.js';
 import { dropUnservedVersionHeader, looksLikeJwt, originAllowed, type VerifyIdToken } from '../http.js';
 import { FirestoreOAuthProvider, SCOPE } from '../oauth.js';
 import * as problems from '../problems.js';
-import { pro } from '../pro.js';
+import { firestoreAccountBackend, type AccountBackend } from '../account.js';
+import { checkoutConfig, checkoutCsp, checkoutInfoPage, checkoutPage, newNonce, PLAIN_CSP, verifyCheckoutToken, type CheckoutConfig } from '../checkout.js';
+import { paddleWebhookConfig, postReceipt, proPurchase, verifyPaddleSignature, type PaddleWebhookConfig } from '../paddle.js';
+import type { createPro } from '../pro.js';
 import { initFirestore } from '../store.js';
+import { timingSafeEqual, createHash } from 'node:crypto';
+import { V4Account } from './account.js';
+import { v4Pro } from './pro.js';
 import { VERSION } from '../version.js';
 import { claudeReviewerFromEnv } from './gate/claude.js';
 import { Gate } from './gate/gate.js';
@@ -33,11 +39,16 @@ import { registerV4Tools, V4_INSTRUCTIONS, V4_TOOL_NAMES } from './tools.js';
 
 export const V4_VERSION = `${VERSION}-v4.4`;
 
-export function buildV4Server(svc: V4Service | null, who = ''): McpServer {
+export function buildV4Server(svc: V4Service | null, who = '', account: V4Account | null = null): McpServer {
   const server = new McpServer({ name: 'aimyear', version: V4_VERSION }, { instructions: V4_INSTRUCTIONS });
-  registerV4Tools(server, svc, who);
+  registerV4Tools(server, svc, who, account);
   return server;
 }
+
+const sameSecret = (a: string, b: string) => {
+  const h = (x: string) => createHash('sha256').update(x).digest();
+  return timingSafeEqual(h(a), h(b));
+};
 
 /** The service for one person, wired to production: Firestore, JEV, Claude, the Pro check. */
 export function productionServices() {
@@ -46,7 +57,7 @@ export function productionServices() {
   const gate = new Gate({ rules: rb, jev: jevFromEnv(), reviewer: claudeReviewerFromEnv(), log: firestoreGateLog(initFirestore, root) });
   const styles = stylesEnabled() ? firestoreStyles(initFirestore(), root) : null;
   return (uid: string) => new V4Service({
-    store: new FirestoreV4Store(uid, initFirestore(), root), gate, isPro: u => pro().isPro(u),
+    store: new FirestoreV4Store(uid, initFirestore(), root), gate, isPro: u => v4Pro(root).isPro(u),
     styles, stylesEnabled: stylesEnabled(), defaultTimezone: process.env.AIMYEAR_TZ,
   });
 }
@@ -59,11 +70,27 @@ export interface V4AppOptions {
   verifyIdToken?: VerifyIdToken;
   /** Tests pass services over an in-memory store; production uses productionServices(). */
   serviceFor?: (uid: string) => V4Service;
+  /** The OAuth tokens and clients (src/account.ts); tests pass a fake. */
+  accountBackend?: AccountBackend;
+  /** Pro (src/v4/pro.ts); tests pass their own. */
+  pro?: ReturnType<typeof createPro>;
+  /** REVENUECAT_WEBHOOK_AUTH; tests pass their own. */
+  webhookAuth?: string;
+  checkout?: CheckoutConfig | null;
+  paddleWebhook?: PaddleWebhookConfig | null;
+  emailOf?: (uid: string) => Promise<string | null>;
+  fetchFn?: typeof fetch;
+  /** After Pro changes for someone (webhook): v4 queues their weekly review (src/v4/weekly.ts). */
+  afterProChange?: (uid: string) => Promise<void>;
 }
 
 const realVerify: VerifyIdToken = t => { initFirestore(); return getAuth().verifyIdToken(t, true); };
 
-export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor }: V4AppOptions) {
+export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange }: V4AppOptions) {
+  const accounts = () => accountBackend ?? firestoreAccountBackend();
+  const proCheck = () => pro ?? v4Pro();
+  const emailFor = emailOf ?? (async (uid: string) => (await accounts().authUser(uid))?.email ?? null);
+  const accountFor = (uid: string, clientId: string | undefined) => new V4Account(uid, clientId, { backend: accounts(), isPro: u => proCheck().isPro(u), checkout, checkoutBase: baseUrl });
   problems.knowTools(V4_TOOL_NAMES);
   const resourceUrl = new URL('/mcp', baseUrl);
   const oauth = provider ?? new FirestoreOAuthProvider(resourceUrl);
@@ -83,7 +110,55 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     provider: oauth, issuerUrl: baseUrl, resourceServerUrl: resourceUrl, scopesSupported: [SCOPE],
     resourceName: 'AimYear', serviceDocumentationUrl: new URL('https://aimyear.com'),
   }));
+  // ---- Paddle: a paid AimYear Pro transaction goes to RevenueCat (src/paddle.ts), as on the current service ----
+  // Before express.json: the signature is over the raw body. Gifts stay on the current service (docs/v4-cutover.md).
+  app.post('/paddle/webhook', express.raw({ type: () => true, limit: '1mb' }), async (req, res) => {
+    if (!paddleWebhook || !checkout) { res.status(404).json({ error: 'not set up' }); return; }
+    const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (!verifyPaddleSignature(paddleWebhook.secret, req.header('paddle-signature'), raw, new Date())) { res.status(401).json({ error: 'bad signature' }); return; }
+    let event: unknown;
+    try { event = JSON.parse(raw.toString('utf8')); } catch { res.status(400).json({ error: 'not JSON' }); return; }
+    const p = proPurchase(event, checkout);
+    if (!p) { res.json({ ok: true, ignored: true }); return; }
+    try {
+      await postReceipt(fetchFn, paddleWebhook.rcKey, p);
+      proCheck().forget(p.uid);
+      console.log(`[paddle] ${p.txn} posted to RevenueCat`);
+      res.json({ ok: true });
+    } catch (e) { console.error(`[paddle] ${p.txn} not posted`, (e as Error).message); res.status(500).json({ error: 'try again' }); }
+  });
+
+  // ---- The web checkout page that get_pro_link links to (src/checkout.ts) ----
+  app.get('/pro/checkout', async (req, res) => {
+    const page = (status: number, html: string, csp = PLAIN_CSP) => {
+      res.status(status).set({
+        'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex',
+        'X-Frame-Options': 'DENY', 'Referrer-Policy': 'strict-origin', 'Content-Security-Policy': csp,
+      }).send(html);
+    };
+    if (!checkout) { page(404, checkoutInfoPage('off')); return; }
+    const uid = verifyCheckoutToken(checkout.key, req.query.t, new Date());
+    if (!uid) { page(400, checkoutInfoPage('invalid')); return; }
+    try {
+      if (await proCheck().isPro(uid)) { page(200, checkoutInfoPage('pro')); return; }
+      const email = await emailFor(uid).catch(() => null);
+      const nonce = newNonce();
+      page(200, checkoutPage(checkout, uid, email, nonce), checkoutCsp(checkout.env, nonce));
+    } catch (e) { console.error('[pro/checkout] failed', (e as Error).message); page(500, checkoutInfoPage('invalid')); }
+  });
+
   app.use(express.json({ limit: '1mb' }));
+
+  // ---- RevenueCat: subscription events keep {root}/users/{uid}/pro/main current ----
+  app.post('/revenuecat/webhook', async (req, res) => {
+    const got = req.header('authorization') ?? '';
+    if (!webhookAuth || !got || !sameSecret(got, webhookAuth)) { res.status(401).json({ error: 'unauthorized' }); return; }
+    try {
+      const updated = await proCheck().applyWebhook(req.body);
+      for (const uid of updated) await afterProChange?.(uid).catch(e => console.error('[revenuecat] after Pro change failed', (e as Error).message));
+      res.json({ ok: true, updated: updated.length });
+    } catch (e) { console.error('[revenuecat] failed', (e as Error).message); res.status(500).json({ error: 'try again' }); }
+  });
 
   if (problems.enabled()) problems.useOutbox(problems.firestoreOutbox(initFirestore));
   app.post('/tick/:token', async (req, res) => {
@@ -95,7 +170,7 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     } catch (e) { console.error('[tick] failed', (e as Error).message); res.status(500).json({ error: 'try again' }); }
   });
 
-  const identify = async (token: string): Promise<{ uid: string; via: 'token' | 'firebase' | 'oauth'; client: string } | null | 'invalid'> => {
+  const identify = async (token: string): Promise<{ uid: string; via: 'token' | 'firebase' | 'oauth'; client: string; clientId?: string } | null | 'invalid'> => {
     if (!token) return null;
     const uid = tokens.get(token);
     if (uid) return { uid, via: 'token', client: `token:${token.slice(0, 6)}` };
@@ -108,7 +183,7 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     }
     try {
       const info = await oauth.verifyAccessToken(token);
-      return { uid: String(info.extra?.uid), via: 'oauth', client: `oauth:${info.clientId.slice(0, 8)}` };
+      return { uid: String(info.extra?.uid), via: 'oauth', client: `oauth:${info.clientId.slice(0, 8)}`, clientId: info.clientId };
     } catch { return 'invalid'; }
   };
 
@@ -126,7 +201,7 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     }
     dropUnservedVersionHeader(req);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    const server = buildV4Server(signedIn ? svcFor(signedIn.uid) : null, signedIn?.client ?? '');
+    const server = buildV4Server(signedIn ? svcFor(signedIn.uid) : null, signedIn?.client ?? '', signedIn ? accountFor(signedIn.uid, signedIn.clientId) : null);
     instrument(transport, req.body, ctx);
     res.on('close', () => { transport.close().catch(() => {}); server.close().catch(() => {}); });
     await server.connect(transport);
