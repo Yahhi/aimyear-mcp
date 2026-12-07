@@ -33,6 +33,8 @@ export const V4_ROUTES: Record<string, Entry> = {
   'POST /revenuecat/webhook': { level: 'admin', why: 'RevenueCat events (Authorization: REVENUECAT_WEBHOOK_AUTH) keep the Pro status under the v4 root' },
   'POST /paddle/webhook': { level: 'public', why: 'Paddle events, checked by their signature (PADDLE_WEBHOOK_SECRET); a Pro purchase is posted to RevenueCat' },
   'GET /pro/checkout': { level: 'public', why: 'the web checkout page; opens only with a signed, one-hour link from get_pro_link' },
-  'POST /tick/:token': { level: 'admin', why: 'scheduler: sends the problems.dev outbox' },
+  'POST /tick/:token': { level: 'admin', why: 'scheduler: sends the problems.dev outbox, due automatic WIP todos and weekly review emails' },
+  'GET /email/unsubscribe': { level: 'public', why: 'the confirm page; the signed link is the proof and GET changes nothing' },
+  'POST /email/unsubscribe': { level: 'public', why: 'turns the weekly review email off for the uid inside the signed link only' },
   'OAuth (/register, /authorize, /authorize/approve, /token, /revoke, /.well-known/*)': { level: 'public', why: 'the same OAuth 2.1 flow as the current service (src/oauth.ts)' },
 };

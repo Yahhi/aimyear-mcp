@@ -6,7 +6,7 @@ import { MemoryGateLog } from '../src/v4/gate/log.js';
 import { rules } from '../src/v4/rules.js';
 import { V4Service, type ServiceDeps } from '../src/v4/service.js';
 import { EMPTY_TIMER, type V4Store } from '../src/v4/store.js';
-import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Step, type Timer, type V4Aim, type V4Settings, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine, type V4AutoPost } from '../src/v4/types.js';
+import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Step, type Timer, type V4Aim, type V4Settings, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine, type V4AutoPost, type ReviewEmail } from '../src/v4/types.js';
 import type { PostRecord, SocialAccount } from '../src/types.js';
 import { openStepsForJudging } from '../src/v4/path.js';
 import type { StyleDoc, StyleSource } from '../src/v4/styles.js';
@@ -24,6 +24,7 @@ export class MemoryV4Store implements V4Store {
   social = new Map<string, SocialAccount>();
   posts = new Map<string, PostRecord>();
   autoPosts = new Map<string, V4AutoPost>();
+  emails = new Map<string, ReviewEmail>();
   routines: Routine[] = [];
   timer: Timer = EMPTY_TIMER();
   week: WeekShape | null = null;
@@ -81,6 +82,8 @@ export class MemoryV4Store implements V4Store {
   async getAutoPost(id: string) { const a = this.autoPosts.get(id); return a ? structuredClone(a) : null; }
   async saveAutoPost(a: V4AutoPost) { this.autoPosts.set(a.id, structuredClone(a)); this.writes++; }
   async listAutoPosts(sinceIso: string) { return [...this.autoPosts.values()].filter(a => a.created_at >= sinceIso).sort((a, b) => b.created_at.localeCompare(a.created_at)).map(a => structuredClone(a)); }
+  async getEmail(week: string) { const e = this.emails.get(week); return e ? structuredClone(e) : null; }
+  async saveEmail(e: ReviewEmail) { this.emails.set(e.week, structuredClone(e)); this.writes++; }
   async getReview(id: string) { const v = this.reviews.get(id); return v ? structuredClone(v) : null; }
   async saveReview(v: Verdict) { this.reviews.set(v.id, structuredClone(v)); this.writes++; }
   async getWeekShape() { return structuredClone(this.week); }

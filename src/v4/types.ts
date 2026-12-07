@@ -219,3 +219,6 @@ export interface V4AutoPost {
   post_at: string; attempts: number; post_id: string | null; url: string | null; error: string | null;
   created_at: string; updated_at: string;
 }
+
+/** {root}/users/{uid}/emails/{week}: the weekly review email for one week (a Monday), sent at most once. */
+export interface ReviewEmail { week: string; status: 'sending' | 'sent' | 'failed'; attempt_at: string; sent_at?: string; message_id?: string; error?: string }

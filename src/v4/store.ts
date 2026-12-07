@@ -18,6 +18,7 @@
  *   {root}/users/{uid}/social/{network}  SocialAccount (sealed login)
  *   {root}/users/{uid}/posts/{id}        PostRecord
  *   {root}/users/{uid}/auto_posts/{id}   V4AutoPost
+ *   {root}/users/{uid}/emails/{week}     ReviewEmail (src/v4/weekly.ts)
  *   {root}/users/{uid}/pro/main          ProStatus (src/v4/pro.ts)
  *   {root}/pending/{id}                  Pending (src/v4/pending.ts), for /tick
  *   {root}/users/{uid}/reviews/{id}      Verdict: the day's (id = date) and the week's (week-<monday>)
@@ -28,7 +29,7 @@
  */
 import type { Firestore } from 'firebase-admin/firestore';
 import type { StyleSource, StyleDoc } from './styles.js';
-import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Timer, type V4Aim, type V4Settings, type V4Step, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine, type V4AutoPost } from './types.js';
+import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Timer, type V4Aim, type V4Settings, type V4Step, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine, type V4AutoPost, type ReviewEmail } from './types.js';
 import type { PostRecord, SocialAccount } from '../types.js';
 import { openStepsForJudging } from './path.js';
 
@@ -76,6 +77,8 @@ export interface V4Store {
   getAutoPost(id: string): Promise<V4AutoPost | null>;
   saveAutoPost(a: V4AutoPost): Promise<void>;
   listAutoPosts(sinceIso: string): Promise<V4AutoPost[]>;
+  getEmail(week: string): Promise<ReviewEmail | null>;
+  saveEmail(e: ReviewEmail): Promise<void>;
   getReview(id: string): Promise<Verdict | null>;
   saveReview(v: Verdict): Promise<void>;
   getWeekShape(): Promise<WeekShape | null>;
@@ -161,6 +164,8 @@ export class FirestoreV4Store implements V4Store {
     const snap = await this.user().collection('auto_posts').where('created_at', '>=', sinceIso).get();
     return snap.docs.map(d => d.data() as V4AutoPost).sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
+  async getEmail(week: string) { return ((await this.one<ReviewEmail>('emails', week).get()).data() ?? null); }
+  async saveEmail(e: ReviewEmail) { await this.one('emails', e.week).set(plain(e)); }
   async getReview(id: string) { return ((await this.one<Verdict>('reviews', id).get()).data() ?? null); }
   async saveReview(v: Verdict) { await this.one('reviews', v.id).set(plain(v)); }
   async getWeekShape() { return ((await this.one<WeekShape>('shape', 'week').get()).data() ?? null); }

@@ -28,6 +28,10 @@ import { V4Account } from './account.js';
 import { v4Pro } from './pro.js';
 import { firestorePending } from './pending.js';
 import { realClients, V4Posting, type PostingDeps } from './posting.js';
+import { v4Tick } from './tick.js';
+import { armWeeklyReview, type WeeklyDeps } from './weekly.js';
+import { DEFAULT_FROM, sesSender } from '../review/deliver.js';
+import { unsubscribeKey, unsubscribePage, verifyUnsubscribeToken } from '../review/unsubscribe.js';
 import { VERSION } from '../version.js';
 import { claudeReviewerFromEnv } from './gate/claude.js';
 import { Gate } from './gate/gate.js';
@@ -66,6 +70,8 @@ export function productionServices() {
     store: new FirestoreV4Store(uid, initFirestore(), root), gate, isPro: u => v4Pro(root).isPro(u),
     styles, stylesEnabled: stylesEnabled(), defaultTimezone: process.env.AIMYEAR_TZ,
     onEntry: (e, st, svc) => new V4Posting(svc, productionPosting()).onEntry(e, st),
+    onSettings: async (st, svc) => { await armWeeklyReview(svc, productionPosting().pending, st, new Date()); },
+    onBrief: async (st, svc) => { await armWeeklyReview(svc, productionPosting().pending, st, new Date()); },
   });
 }
 
@@ -91,11 +97,15 @@ export interface V4AppOptions {
   posting?: PostingDeps;
   /** After Pro changes for someone (webhook): v4 queues their weekly review (src/v4/weekly.ts). */
   afterProChange?: (uid: string) => Promise<void>;
+  /** The weekly review email: tests pass a fake sender; production uses SES. */
+  weekly?: () => WeeklyDeps;
+  /** The unsubscribe links' key (src/review/unsubscribe.ts). */
+  unsubscribeKey?: Buffer | null;
 }
 
 const realVerify: VerifyIdToken = t => { initFirestore(); return getAuth().verifyIdToken(t, true); };
 
-export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting }: V4AppOptions) {
+export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey() }: V4AppOptions) {
   const postingDeps = () => posting ?? productionPosting();
   const accounts = () => accountBackend ?? firestoreAccountBackend();
   const proCheck = () => pro ?? v4Pro();
@@ -107,6 +117,12 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
   const resourceMetadata = getOAuthProtectedResourceMetadataUrl(resourceUrl);
   let services: ((uid: string) => V4Service) | null = serviceFor ?? null;
   const svcFor = (uid: string) => (services ??= productionServices())(uid);
+  let realWeekly: WeeklyDeps | null = null;
+  const weeklyDeps = weekly ?? (() => (realWeekly ??= {
+    serviceFor: svcFor, pending: postingDeps().pending, isPro: u => proCheck().isPro(u), emailOf: emailFor,
+    sender: sesSender(), baseUrl, key: unsubKey, from: process.env.AIMYEAR_REVIEW_FROM?.trim() || DEFAULT_FROM,
+  }));
+  const onProChange = afterProChange ?? (async (uid: string) => { const svc = svcFor(uid); await armWeeklyReview(svc, postingDeps().pending, await svc.settings(), new Date()); });
 
   const app = express();
   app.set('trust proxy', 1);
@@ -165,7 +181,7 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     if (!webhookAuth || !got || !sameSecret(got, webhookAuth)) { res.status(401).json({ error: 'unauthorized' }); return; }
     try {
       const updated = await proCheck().applyWebhook(req.body);
-      for (const uid of updated) await afterProChange?.(uid).catch(e => console.error('[revenuecat] after Pro change failed', (e as Error).message));
+      for (const uid of updated) await onProChange(uid).catch(e => console.error('[revenuecat] after Pro change failed', (e as Error).message));
       res.json({ ok: true, updated: updated.length });
     } catch (e) { console.error('[revenuecat] failed', (e as Error).message); res.status(500).json({ error: 'try again' }); }
   });
@@ -176,8 +192,29 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     try {
       const sent = await problems.drain();
       if (sent) console.log(JSON.stringify({ severity: 'INFO', evt: 'problems_drain', ...sent }));
-      res.json({ ok: true, problems: sent });
+      const due = await v4Tick({ pending: postingDeps().pending, serviceFor: svcFor, posting: postingDeps(), weekly: weeklyDeps });
+      if (due.auto_posts.posted + due.auto_posts.failed + due.reviews.sent + due.reviews.failed + due.errors) console.log(JSON.stringify({ severity: 'INFO', evt: 'v4_tick', ...due }));
+      res.json({ ok: true, problems: sent, ...due });
     } catch (e) { console.error('[tick] failed', (e as Error).message); res.status(500).json({ error: 'try again' }); }
+  });
+
+  // ---- the weekly review email's unsubscribe link (RFC 8058 one-click), v4 settings ----
+  // GET shows a confirm button (a link scanner that opens it changes nothing); POST turns the
+  // email off: the button, and mail clients' one-click (body List-Unsubscribe=One-Click).
+  const unsubToken = (req: express.Request) => String((req.query.t ?? (req.body as { t?: unknown } | undefined)?.t) ?? '');
+  const unsubPage = (res: express.Response, status: number, html: string) => { res.status(status).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }).send(html); };
+  app.get('/email/unsubscribe', (req, res) => {
+    const t = unsubToken(req);
+    if (!unsubKey || !verifyUnsubscribeToken(unsubKey, t)) { unsubPage(res, 400, unsubscribePage('invalid')); return; }
+    unsubPage(res, 200, unsubscribePage('confirm', t));
+  });
+  app.post('/email/unsubscribe', express.urlencoded({ extended: false, limit: '4kb' }), async (req, res) => {
+    const uid = unsubKey ? verifyUnsubscribeToken(unsubKey, unsubToken(req)) : null;
+    if (!uid) { unsubPage(res, 400, unsubscribePage('invalid')); return; }
+    try {
+      await svcFor(uid).setSettings({ weekly_review_email: false });
+      unsubPage(res, 200, unsubscribePage('done'));
+    } catch (e) { console.error('[unsubscribe] failed', (e as Error).message); unsubPage(res, 500, unsubscribePage('invalid')); }
   });
 
   const identify = async (token: string): Promise<{ uid: string; via: 'token' | 'firebase' | 'oauth'; client: string; clientId?: string } | null | 'invalid'> => {
