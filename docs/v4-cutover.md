@@ -20,9 +20,9 @@ same URL after cutover, the app keeps the old service until it is redesigned, mi
 
 Served by v4: `/mcp` (v4 tools only), the OAuth routes and `/.well-known/*` metadata, `/health`,
 `/tick/:token`, `/revenuecat/webhook`, `/paddle/webhook` (Pro purchases only), `/pro/checkout`,
-`/email/unsubscribe`, `/ideas/transcribe`, `/ideas/clean`.
+`/email/unsubscribe`, `/ideas/transcribe`, `/ideas/clean`, `/account/delete` (since 2026-12-07).
 
-Not served: `/c/:token/mcp`, `/now`, `/pull`, `/account/*` (open-day, agents, export, delete),
+Not served: `/c/:token/mcp`, `/now`, `/pull`, `/account/*` except delete (open-day, agents, export),
 `/social/post`, `/social/auto-posts/*`, `/desktop/reminders*`, `/devices/live-activity`,
 `/gift`, `/gift/redeem`, `/gift/card*` and gift events in `/paddle/webhook`,
 `/.well-known/openai-apps-challenge`, `/` (redirect to aimyear.com).
@@ -100,9 +100,12 @@ at the same time. Options for Valentina:
 - **Gone, with no v4 replacement yet**: attention split and weights, levers and project
   keyword lists, commitments and capacity (replaced by `describe_week` / `describe_day`),
   desktop stand-up reminders, live activities (`/devices/live-activity`), push devices,
-  account export and delete (still on the old service), gifts. Account delete on the old
-  service removes `users/{uid}` but not `v4/main/users/{uid}`: before cutover it must delete
-  both (or v4 needs its own delete), or a deleted account keeps its v4 data.
+  account export (still on the old service), gifts. Account delete: v4 has its own
+  `POST /account/delete` (2026-12-07), which removes both trees (`v4/main/users/{uid}` and the
+  old `users/{uid}`), the person's rows in v4's `pending` and `gate_log`, the old top-level
+  rows, the OAuth sign-ins and the Firebase Auth user. The old service's delete still removes
+  only `users/{uid}`: until cutover, a delete from the v2 app leaves the v4 tree (fix it there
+  or retire the v2 app's delete at cutover).
 - **Numbers on the device**: v4's days toward the aim and verdict labels come from the
   server (`get_brief`, `get_review`); the app's own formulas for streak, attention and pace
   no longer match v4 and should read v4's answers instead.

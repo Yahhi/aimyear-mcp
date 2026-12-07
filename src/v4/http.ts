@@ -25,6 +25,7 @@ import type { createPro } from '../pro.js';
 import { initFirestore } from '../store.js';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { V4Account } from './account.js';
+import { deleteV4Account, firestoreV4Delete, type V4DeleteBackend } from './delete.js';
 import { v4Pro } from './pro.js';
 import { firestorePending } from './pending.js';
 import { realClients, V4Posting, type PostingDeps } from './posting.js';
@@ -105,11 +106,13 @@ export interface V4AppOptions {
   unsubscribeKey?: Buffer | null;
   /** Server speech recognition for /ideas/transcribe; tests pass a fake, null turns it off. */
   speech?: SpeechToText | null;
+  /** The v4 part of deleting an account (src/v4/delete.ts); tests pass a fake. */
+  v4Delete?: V4DeleteBackend;
 }
 
 const realVerify: VerifyIdToken = t => { initFirestore(); return getAuth().verifyIdToken(t, true); };
 
-export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey(), speech }: V4AppOptions) {
+export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey(), speech, v4Delete }: V4AppOptions) {
   const postingDeps = () => posting ?? productionPosting();
   const accounts = () => accountBackend ?? firestoreAccountBackend();
   const proCheck = () => pro ?? v4Pro();
@@ -239,12 +242,12 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
   };
 
   // ---- the app's routes: signed in with the same Bearer as /mcp ----
-  const signed = (fn: (req: express.Request, res: express.Response, uid: string) => Promise<void>) => async (req: express.Request, res: express.Response) => {
+  const signed = (fn: (req: express.Request, res: express.Response, uid: string, via: 'token' | 'firebase' | 'oauth') => Promise<void>) => async (req: express.Request, res: express.Response) => {
     try {
       if (!originAllowed(req.header('origin'), baseUrl, extraOrigins)) { res.status(403).json({ error: 'origin not allowed' }); return; }
       const who = await identify((req.header('authorization') ?? '').replace(/^Bearer\s+/i, '').trim());
       if (!who || who === 'invalid') { res.status(401).set('WWW-Authenticate', `Bearer resource_metadata="${resourceMetadata}"${who === 'invalid' ? ', error="invalid_token"' : ''}`).json({ error: 'sign in required', speak: 'Sign in to AimYear again.' }); return; }
-      await fn(req, res, who.uid);
+      await fn(req, res, who.uid, who.via);
     } catch (e) {
       if (e instanceof SpeechUnavailable) { res.status(503).json({ error: e.message, code: e.code, speak: e.message }); return; }
       if (e instanceof SpeechRefused || e instanceof CaptureError) { res.status(400).json({ error: e.message, code: e.code, speak: e.message }); return; }
@@ -268,6 +271,18 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     const b = (req.body ?? {}) as { text?: unknown; language?: unknown };
     if (typeof b.text !== 'string') throw new CaptureError('Send the recognized text as { "text": "..." }.');
     res.set('Cache-Control', 'no-store').json(await new V4Capture(svcFor(uid), speechOf()).clean(b.text, typeof b.language === 'string' ? b.language : undefined));
+  }));
+
+  // POST /account/delete {confirm: true}: the account, its data and the sign-in (src/v4/delete.ts).
+  // Only the app's own Firebase sign-in may do it, never an agent's token.
+  app.post('/account/delete', signed(async (req, res, uid, via) => {
+    res.set('Cache-Control', 'no-store');
+    if (via !== 'firebase') { res.status(403).json({ error: 'Delete the account from the AimYear app.', code: 'app_only', speak: 'Deleting the account is done in the AimYear app, signed in as you.' }); return; }
+    if ((req.body ?? {}).confirm !== true) { res.status(400).json({ error: 'Pass {"confirm": true} to delete the account and all its data.', code: 'confirm_required', speak: 'Confirm to delete the account.' }); return; }
+    const r = await deleteV4Account(uid, v4Delete ?? firestoreV4Delete(initFirestore), accounts());
+    proCheck().forget(uid);
+    console.log(JSON.stringify({ severity: 'INFO', evt: 'account_deleted', ok: r.ok, deleted: r.deleted }));
+    res.status(r.ok ? 200 : 500).json(r);
   }));
 
   const handle = async (req: express.Request, res: express.Response) => {
