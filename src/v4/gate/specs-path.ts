@@ -320,3 +320,80 @@ export function memorySpec(rules: RuleBook, opts: { tool: 'remember' | 'edit_mem
     },
   };
 }
+
+// ---------- the day plan and routines ----------
+
+export interface PlanInput { id?: string; title: string; main?: boolean; step?: string | null; area?: Area | null }
+export interface PlanDraft { items: PlanInput[]; main_hard?: boolean | null; main_concrete?: boolean | null }
+
+/** set_plan (rules plan.one_main, plan.main_hard). */
+export function planSpec(rules: RuleBook, opts: { path: Path; hasAim: boolean }): Spec<PlanDraft> {
+  return {
+    kind: 'plan', tool: 'set_plan', saveUnjudged: true,
+    task: 'Check a day plan (rules plan.one_main, plan.main_hard, method.hard_first). Answer whether the main step is concrete and whether it is on the hard part.',
+    describe: f => f.items,
+    code(f) {
+      rules.rule('plan.one_main');
+      if (f.items.length > 20) return one(['plan.one_main'], { field: 'items', problem: 'At most 20 items in a day.', example: 'the main step and the few things that matter' });
+      const items: PlanInput[] = [];
+      for (const [i, it] of f.items.entries()) {
+        const title = normWhat(it.title ?? '');
+        if (title.length < 3) return one(['plan.one_main'], { field: `items[${i}].title`, problem: 'Name the item.', example: 'email 10 people from the waitlist' });
+        if (it.step) {
+          const st = opts.path.steps.find(x => x.id === it.step);
+          if (!st) return one(['plan.one_main'], { field: `items[${i}].step`, problem: `No step ${it.step}; step ids come from get_path or get_brief.`, example: '' });
+          if (!isOpen(st.status)) return one(['plan.one_main'], { field: `items[${i}].step`, problem: `"${st.title}" is already ${st.status}.`, example: '' });
+        }
+        items.push({ ...it, title });
+      }
+      const mains = items.filter(x => x.main);
+      if (opts.hasAim && mains.length !== 1) return one(['plan.one_main'], { field: 'items', problem: mains.length ? 'Exactly one item is the main step.' : 'Mark one item as the main step toward the aim (main: true), ideally the next step of a current stage.', example: '{"title": "Email 10 people from the waitlist", "main": true, "step": "<step id>"}' });
+      return { ok: true, fields: { items }, changes: [] };
+    },
+    questions(f): Questions {
+      const main = f.items.find(x => x.main);
+      if (!main) return {};
+      const step = main.step ? opts.path.steps.find(x => x.id === main.step) : null;
+      if (step && step.hard !== null) return {};
+      return { main_concrete: askFrom(rules, 'step.concrete', `The step to judge: "${main.title}".`), main_hard: askFrom(rules, 'plan.main_hard', `The main step: "${main.title}".`) };
+    },
+    jevSettles: (a, th) => sure(a, Object.keys(a), th) && a.main_concrete?.answer !== false,
+    apply(f, ans) {
+      const main = f.items.find(x => x.main);
+      const step = main?.step ? opts.path.steps.find(x => x.id === main.step) : null;
+      const hard = step && step.hard !== null ? step.hard : typeof ans.main_hard === 'boolean' ? ans.main_hard : null;
+      return { fields: { ...f, main_hard: hard, main_concrete: typeof ans.main_concrete === 'boolean' ? ans.main_concrete : null }, changes: [] };
+    },
+  };
+}
+
+export interface RoutineInput { id?: string; title: string; minimum?: string | null; days?: number[]; per_week?: number | null; area?: Area | null; toward_aim?: boolean | null }
+
+/** set_routines (rule routine.toward_aim). */
+export function routinesSpec(rules: RuleBook, opts: { hasAim: boolean }): Spec<{ routines: RoutineInput[] }> {
+  return {
+    kind: 'routines', tool: 'set_routines', saveUnjudged: true,
+    task: 'Check routines (rule routine.toward_aim): small steps that repeat. Answer for each whether it moves the person toward the aim.',
+    describe: f => f.routines.map(r => ({ title: r.title, minimum: r.minimum ?? null })),
+    code(f) {
+      rules.rule('routine.toward_aim');
+      if (f.routines.length > 12) return one(['routine.toward_aim'], { field: 'routines', problem: 'At most 12 routines; keep the few that matter.', example: '' });
+      const out: RoutineInput[] = [];
+      for (const [i, r] of f.routines.entries()) {
+        const title = normWhat(r.title ?? '');
+        if (title.length < 3) return one(['routine.toward_aim'], { field: `routines[${i}].title`, problem: 'Name the routine.', example: 'talk with one person on Reddit' });
+        const days = r.days?.length ? [...new Set(r.days)].sort() : [1, 2, 3, 4, 5, 6, 7];
+        if (days.some(d => !Number.isInteger(d) || d < 1 || d > 7)) return one(['routine.toward_aim'], { field: `routines[${i}].days`, problem: 'days are ISO weekdays, 1 (Monday) to 7 (Sunday).', example: '[1,2,3,4,5]' });
+        if (r.per_week != null && (!Number.isInteger(r.per_week) || r.per_week < 1 || r.per_week > 50)) return one(['routine.toward_aim'], { field: `routines[${i}].per_week`, problem: 'per_week is a whole number from 1 to 50.', example: '5' });
+        out.push({ ...r, title, days, minimum: r.minimum ? normWhat(r.minimum).slice(0, 200) : null, per_week: r.per_week ?? null });
+      }
+      return { ok: true, fields: { routines: out }, changes: [] };
+    },
+    questions(f) {
+      if (!opts.hasAim) return {};
+      return Object.fromEntries(f.routines.map((r, i) => [`r_${i}`, askFrom(rules, 'routine.toward_aim', `The routine: "${r.title}".`)]));
+    },
+    jevSettles: (a, th) => sure(a, Object.keys(a), th),
+    apply: (f, ans) => ({ fields: { routines: f.routines.map((r, i) => ({ ...r, toward_aim: opts.hasAim ? (typeof ans[`r_${i}`] === 'boolean' ? ans[`r_${i}`] as boolean : null) : false })) }, changes: [] }),
+  };
+}

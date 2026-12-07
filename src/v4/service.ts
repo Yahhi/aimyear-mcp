@@ -16,6 +16,7 @@ import { resolveStyle, type StyleSource } from './styles.js';
 import type { V4Store } from './store.js';
 import { isOpen, WEEKDAYS, type Area, type DayLevel, type DayShape, type Entry, type Path, type Progress, type ShapeBlock, type Stage, type Status, type Step, type Tracking, type V4Aim, type V4Settings, type VaultItem, type VaultKind, type IdeaStatus, type Verdict, type Weekday } from './types.js';
 import { factsSentence, judge, periodFacts, periodRange, type Label, type Period } from './review.js';
+import { V4Plans } from './plan.js';
 import { aboutPerson, currentStageIds, itemViews, matches, needsPlacing, nowFitText, quote, type ItemView } from './vault.js';
 
 export interface ServiceDeps {
@@ -54,6 +55,11 @@ export class V4Service {
   }
 
   private get rules() { return this.gate.rules; }
+
+  /** What the step-5 modules (plans, posting) share with the service: the store, the gate, the clock, the gate context. */
+  kit() {
+    return { store: this.store, gate: this.gate, now: this.now, isPro: this.deps.isPro, context: () => this.context(), settings: () => this.settings() };
+  }
 
   async settings(): Promise<V4Settings> {
     const s = await this.store.getSettings();
@@ -753,11 +759,15 @@ export class V4Service {
     const usual = (weekShape?.blocks ?? []).filter(b => b.days.includes(weekday)).map(({ days: _d, ...b }) => b);
     const running = timer.running.map(r => ({ ...r, ...(quiet ? {} : { minutes_so_far: Math.max(0, Math.round((now.getTime() - Date.parse(r.started_at)) / 60_000)) }) }));
     const verdict = await this.verdict(s, today, false);
+    const plan = await new V4Plans(this).dayView(today);
+    const routinesOpen = plan.routines.filter(r => !r.done);
     const aimToday = todayEntries.filter(e => e.toward_aim).length;
     const parts = [
       aim ? `Aim: ${aimSentence(aim, today, quiet)}` : 'No aim set yet: nothing counts toward the aim until there is one. set_aim first.',
       aim && !path.stages.length ? 'No path yet: set_path.' : '',
       current.length ? `Next: ${current.map(c => c.next_step ? `"${c.next_step.title}"` : `"${c.stage.title}" has no open step: ask the person what its next step is, then add it with set_path (or end the stage with edit_stage)`).join('; ')}.` : '',
+      plan.main ? `Today's main step: "${plan.main.title}"${plan.main.done ? ' (done)' : ''}.` : aim ? 'No main step planned for today: set_plan with one.' : '',
+      routinesOpen.length ? `Routines today: ${routinesOpen.map(r => `"${r.title}"`).join(', ')}.` : '',
       running.length ? `Running: ${running.map(r => `"${r.what}"`).join(', ')}.` : 'Nothing runs now.',
       `Today: ${todayEntries.length} entr${todayEntries.length === 1 ? 'y' : 'ies'}${todayEntries.length ? `, ${aimToday} toward the aim` : ''}.`,
       weekSentence(week),
@@ -769,6 +779,7 @@ export class V4Service {
       today,
       aim: aim ? { title: aim.title, kind: aim.kind, metric: aim.metric ?? null, value: aim.value ?? aim.baseline ?? null, target: aim.target ?? null, deadline: aim.deadline, pace: aimPace(aim, today) } : null,
       path: { current },
+      plan: { main: plan.main, items: plan.items, routines: plan.routines },
       ideas_now: ideasNow.map(v => ({ id: v.id, text: v.text, stage: v.stage, fit: v.fit })),
       running,
       today_entries: todayEntries.map(e => view(e, quiet)),

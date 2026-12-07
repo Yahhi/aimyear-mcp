@@ -13,12 +13,23 @@ export type Area = (typeof AREAS)[number];
 export interface StyleRef { id: string; version: number }
 
 /** v4/.../users/{uid}/settings/main */
+/** Who sees finished work in public (Pro): WIP todos for aim work and for named projects. */
+export interface PublicWork { aim: boolean; aim_hashtag: string | null; projects: { name: string; hashtag: string | null }[] }
+export const NETWORKS = ['wip', 'bluesky'] as const;
+export type Network = (typeof NETWORKS)[number];
+
 export interface V4Settings {
   timezone: string;
   tracking: Tracking;
   weekly_target: number;
   /** Working style (proposals/backend-redesign.md, "Working styles"): empty for everyone; not exposed to the person's AI. */
   style: StyleRef | null;
+  /** The weekly review email on Sunday evening (Pro); default on. */
+  weekly_review_email?: boolean;
+  /** Networks that get the day's post (add_post without networks); default every connected one. */
+  post_to?: Network[];
+  /** Finished work that goes to WIP by itself, 10 minutes later unless cancelled (Pro). Default none. */
+  public_work?: PublicWork;
   updated_at: string;
 }
 
@@ -187,3 +198,10 @@ export interface Verdict {
   at: string;
   rules_version: string;
 }
+
+/** v4/.../users/{uid}/plans/{date}: a day's plan. Routine items are not stored here: they come from the routines, with their ticks. */
+export interface PlanItem { id: string; title: string; main: boolean; step: string | null; area: Area | null; done: boolean; done_at: string | null }
+export interface RoutineTick { level: 'full' | 'minimum'; count: number; at: string }
+export interface DayPlan { date: string; items: PlanItem[]; ticks: Record<string, RoutineTick>; updated_at: string }
+/** v4/.../users/{uid}/routines/main: the routines, replaced together. */
+export interface Routine { id: string; title: string; minimum: string | null; days: number[]; per_week: number | null; area: Area | null; toward_aim: boolean | null }

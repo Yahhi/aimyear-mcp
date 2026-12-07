@@ -13,6 +13,8 @@
  *   {root}/users/{uid}/vault/{id}        VaultItem: ideas, people, decisions, notes
  *   {root}/users/{uid}/entries/{id}      Entry
  *   {root}/users/{uid}/timer/main        Timer
+ *   {root}/users/{uid}/plans/{date}      DayPlan
+ *   {root}/users/{uid}/routines/main     { list: Routine[] }
  *   {root}/users/{uid}/reviews/{id}      Verdict: the day's (id = date) and the week's (week-<monday>)
  *   {root}/users/{uid}/shape/week        WeekShape
  *   {root}/users/{uid}/day_shapes/{date} DayShape
@@ -21,7 +23,7 @@
  */
 import type { Firestore } from 'firebase-admin/firestore';
 import type { StyleSource, StyleDoc } from './styles.js';
-import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Timer, type V4Aim, type V4Settings, type V4Step, type VaultItem, type Verdict, type WeekShape } from './types.js';
+import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Timer, type V4Aim, type V4Settings, type V4Step, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine } from './types.js';
 import { openStepsForJudging } from './path.js';
 
 export const v4Root = (env: NodeJS.ProcessEnv = process.env) => (env.AIMYEAR_V4_ROOT ?? 'v4/main').replace(/^\/+|\/+$/g, '');
@@ -54,6 +56,11 @@ export interface V4Store {
   startSession(s: RunningSession, now: string): Promise<{ started: boolean; session: RunningSession }>;
   /** Removes a running session and saves its entry (or nothing, under the minimum) in one step. false: it no longer runs. */
   stopSession(id: string, entry: Entry | null, now: string): Promise<boolean>;
+  getPlan(date: string): Promise<DayPlan | null>;
+  savePlan(p: DayPlan): Promise<void>;
+  listPlans(from: string, to: string): Promise<DayPlan[]>;
+  getRoutines(): Promise<Routine[]>;
+  saveRoutines(list: Routine[]): Promise<void>;
   getReview(id: string): Promise<Verdict | null>;
   saveReview(v: Verdict): Promise<void>;
   getWeekShape(): Promise<WeekShape | null>;
@@ -119,6 +126,14 @@ export class FirestoreV4Store implements V4Store {
       return true;
     });
   }
+  async getPlan(date: string) { return ((await this.one<DayPlan>('plans', date).get()).data() ?? null); }
+  async savePlan(p: DayPlan) { await this.one('plans', p.date).set(plain(p)); }
+  async listPlans(from: string, to: string) {
+    const snap = await this.user().collection('plans').where('date', '>=', from).where('date', '<=', to).get();
+    return snap.docs.map(d => d.data() as DayPlan).sort((a, b) => a.date.localeCompare(b.date));
+  }
+  async getRoutines() { return (((await this.one<{ list: Routine[] }>('routines', 'main').get()).data())?.list ?? []); }
+  async saveRoutines(list: Routine[]) { await this.one('routines', 'main').set(plain({ list })); }
   async getReview(id: string) { return ((await this.one<Verdict>('reviews', id).get()).data() ?? null); }
   async saveReview(v: Verdict) { await this.one('reviews', v.id).set(plain(v)); }
   async getWeekShape() { return ((await this.one<WeekShape>('shape', 'week').get()).data() ?? null); }

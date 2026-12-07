@@ -67,6 +67,9 @@ true, speak in words, moves and days, never minutes or percentages.
 | `/aim done <step>` | `edit_step` status `done` with a `done_note`: what came back (who answered, how many). It is recorded as a move toward the aim. |
 | `/aim stop <step>` | `edit_step` status `stopped` with a `stop_reason`; `replaced_by` if the user knows the new step. Otherwise AimYear proposes one (Pro) or you ask. Same for stages with `edit_stage`. |
 | `/aim progress <value>` | `record_progress` with a note of what moved it ("Joey paid $100"); a stage id for a countable stage. |
+| `/aim plan` (today / tomorrow) | `set_plan` with one main step toward the aim (the push-first step, or the next step of a current stage) plus what else the user wants. |
+| `/aim check <item>` | `edit_plan_item` done (with `what` to record what changed); a routine is ticked the same way, `level: minimum` on a bad day. |
+| `/aim routines` | `get_routines`; change them with `set_routines`. |
 | `/aim focus <task>` | `start_work`, only when the user asks. |
 | `/aim stop` / `/aim pause` | `stop_work` with what changed. If it comes back `needs_changes`, the session keeps running: ask the user what changed. |
 | `/aim move <what>` / `/aim log <minutes> <what>` | `add_entry`, without or with minutes. Past work is always fine to record. |
@@ -128,6 +131,16 @@ a partner, and what was said), a decision and its reason, or a note worth keepin
 come back in `get_brief` and when a stage closes: offer to turn the best one into a step
 (`set_path`, then `edit_memory` with `step`). `recall` finds things again; `edit_memory` and
 `forget` change or delete them. Never put app design, code notes or unrelated to-dos here.
+
+## The day (/aim plan)
+
+`set_plan` holds one main step toward the aim, exactly one, and anything else the user likes,
+without guilt. Prefer the step `push_first` names, else the next step of a current stage. When
+the answer says the main step is preparation, offer the hard step instead (rule 4); the plan is
+saved either way. Routines (`set_routines`: small steps on fixed weekdays, or a count a week,
+with a bad-day minimum) are added to each matching day by the server and show in `get_brief`.
+`edit_plan_item` ticks an item or a routine; ticking is not the record, so when real work
+happened, pass `what` (it is recorded as an entry) or call `add_entry`.
 
 ## The record
 

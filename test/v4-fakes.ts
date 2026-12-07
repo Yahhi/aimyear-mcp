@@ -6,7 +6,7 @@ import { MemoryGateLog } from '../src/v4/gate/log.js';
 import { rules } from '../src/v4/rules.js';
 import { V4Service } from '../src/v4/service.js';
 import { EMPTY_TIMER, type V4Store } from '../src/v4/store.js';
-import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Step, type Timer, type V4Aim, type V4Settings, type VaultItem, type Verdict, type WeekShape } from '../src/v4/types.js';
+import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Step, type Timer, type V4Aim, type V4Settings, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine } from '../src/v4/types.js';
 import { openStepsForJudging } from '../src/v4/path.js';
 import type { StyleDoc, StyleSource } from '../src/v4/styles.js';
 
@@ -19,6 +19,8 @@ export class MemoryV4Store implements V4Store {
   entries = new Map<string, Entry>();
   vault = new Map<string, VaultItem>();
   reviews = new Map<string, Verdict>();
+  plans = new Map<string, DayPlan>();
+  routines: Routine[] = [];
   timer: Timer = EMPTY_TIMER();
   week: WeekShape | null = null;
   days = new Map<string, DayShape>();
@@ -61,6 +63,11 @@ export class MemoryV4Store implements V4Store {
     this.writes++;
     return true;
   }
+  async getPlan(date: string) { const p = this.plans.get(date); return p ? structuredClone(p) : null; }
+  async savePlan(p: DayPlan) { this.plans.set(p.date, structuredClone(p)); this.writes++; }
+  async listPlans(from: string, to: string) { return [...this.plans.values()].filter(p => p.date >= from && p.date <= to).sort((a, b) => a.date.localeCompare(b.date)).map(p => structuredClone(p)); }
+  async getRoutines() { return structuredClone(this.routines); }
+  async saveRoutines(list: Routine[]) { this.routines = structuredClone(list); this.writes++; }
   async getReview(id: string) { const v = this.reviews.get(id); return v ? structuredClone(v) : null; }
   async saveReview(v: Verdict) { this.reviews.set(v.id, structuredClone(v)); this.writes++; }
   async getWeekShape() { return structuredClone(this.week); }

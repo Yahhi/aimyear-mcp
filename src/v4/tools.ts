@@ -11,6 +11,7 @@ import * as problems from '../problems.js';
 import { REVIEWED } from './envelope.js';
 import { V4_TOOLS } from './access.js';
 import type { V4Service } from './service.js';
+import { V4Plans } from './plan.js';
 import { PERIODS } from './review.js';
 import { AREAS, DAY_LEVELS, IDEA_STATUSES, TRACKINGS, VAULT_KINDS, VAULT_SOURCES, WEEKDAYS } from './types.js';
 
@@ -45,6 +46,7 @@ const KINDS: Record<string, Kind> = {
   edit_entry: 'idempotent', set_settings: 'idempotent', describe_week: 'destructive', describe_day: 'idempotent',
   delete_entry: 'destructive',
   get_path: 'read', set_aim: 'idempotent', set_path: 'destructive', edit_step: 'write', edit_stage: 'write', record_progress: 'idempotent',
+  set_plan: 'idempotent', edit_plan_item: 'idempotent', get_routines: 'read', set_routines: 'destructive',
   get_review: 'read', recall: 'read', remember: 'write', edit_memory: 'idempotent', forget: 'destructive',
 };
 const titleOf = (name: string) => name.split('_').map((w, i) => i === 0 ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
@@ -193,6 +195,33 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
   t('forget', 'Delete one vault item for good. To keep an idea as history instead, use edit_memory status let_go.', { id: z.string().min(1).max(64) }, a => s.forget(a.id));
 
   // ---- the review (step 4) ----
+  const plans = new V4Plans(s);
+  const planItem = z.object({
+    id: z.string().max(64).optional().describe('keep an existing item (and its done state) by sending its id'),
+    title: z.string().max(300).describe('a concrete action, e.g. "email 10 people from the waitlist"'),
+    main: z.boolean().optional().describe('the one main step toward the aim; exactly one item when there is an aim'),
+    step: z.string().max(64).nullable().optional().describe('the path step it works on (id from get_brief or get_path)'),
+    area: area.nullable().optional(),
+  });
+  t('set_plan', 'Plan a day (today by default, up to 14 days ahead): exactly one main step toward the aim, ideally the next step of a current stage (or what get_brief says to push first), plus whatever else the person wants. Replaces that day\'s items; send an item\'s id to keep it. Routines are added to each matching day by the server. AimYear says when the main step is preparation instead of the hard part.' + REVIEWED, {
+    date: date.optional(), items: z.array(planItem).max(20),
+  }, a => plans.setPlan(a));
+  t('edit_plan_item', 'Change one item of a day\'s plan (id from get_brief or set_plan): done or not, a new title, or remove. A routine (id "routine:...") is ticked with done (level full, or minimum on a bad day). With what (what changed), done also records an entry, as add_entry. Ticking alone is not on the record.', {
+    date: date.optional(), id: z.string().min(1).max(80),
+    done: z.boolean().optional(), level: z.enum(['full', 'minimum']).optional().describe('for a routine: the full routine or the bad-day minimum'),
+    title: z.string().max(300).optional(), remove: z.boolean().optional(),
+    what: z.string().max(1000).optional().describe('with done: what changed, recorded as an entry ("emailed 10 people; 2 replied")'),
+  }, a => plans.editPlanItem(a));
+  t('get_routines', 'The routines (small steps that repeat on weekdays, or a count a week) with their ids, and which are due today.', {}, () => plans.getRoutines());
+  t('set_routines', 'Replace the routines: small steps that repeat on fixed weekdays ("talk with one person on Reddit", days 1-5) or count up to a number a week ("talk to 5 people a week", per_week 5), each with an optional bad-day minimum. Send an id to keep a routine. AimYear judges which feed the aim.' + REVIEWED, {
+    routines: z.array(z.object({
+      id: z.string().max(64).optional(), title: z.string().max(200), minimum: z.string().max(200).nullable().optional().describe('the smallest version for a bad day'),
+      days: z.array(z.number().int().min(1).max(7)).optional().describe('ISO weekdays, 1 = Monday; default every day'),
+      per_week: z.number().int().min(1).max(50).nullable().optional().describe('instead of fixed days: how many times a week'),
+      area: area.nullable().optional(),
+    })).max(12),
+  }, a => plans.setRoutines(a));
+
   t('get_review', 'A day, a week (default) or a month: the facts (days toward the aim against the weekly target, entries toward the aim, how many on the hard part, steps done and stopped, stages and their values, how the number moved), then the verdict: on_track, behind (with the step that would move the number most) or not_working (this way has had weeks of effort and no outcome: an alternative from the vault, or the question to ask), and what to push first. The facts are free; the verdict and push_first are Pro.', {
     period: z.enum(PERIODS).optional(), date: date.optional().describe('a date in the period; default today'),
   }, a => s.getReview(a));

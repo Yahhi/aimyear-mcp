@@ -232,6 +232,37 @@ An idea waits (placed or not), is taken (it became a step of the path), is done 
 is let go (kept as history, out of the way). An idea that fits the current stage comes up in
 get_brief.
 
+## The day plan and routines
+
+### plan.one_main
+level: code
+adjustable: no
+
+A day's plan has exactly one main step toward the aim (once there is an aim): one action that
+fits in one or two focus blocks and ends with something checkable, ideally the next step of a
+current stage. The rest of the day is whatever the person likes, without guilt.
+
+### plan.main_hard
+level: jev
+adjustable: emphasis
+ask: boolean
+yes: The main step is on the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
+no: The main step is preparation or building: research, a profile, a CV, polishing, coding, planning.
+
+When the main step is not on the hard part, the answer says so once (rule method.hard_first);
+the plan is still saved.
+
+### routine.toward_aim
+level: jev
+adjustable: no
+ask: boolean
+yes: Doing this routine moves the person toward their aim: it is outreach, practice or another repeated action that feeds the aim.
+no: The routine is about other life: health, family, chores, or work that does not feed the aim.
+
+A routine is a small step that repeats on fixed weekdays, or a count a week ("talk to 5 people
+a week"), with an optional minimum for a bad day. Ticking it is not an entry; work toward the
+aim is recorded as entries.
+
 ## The record
 
 ### entry.fact
