@@ -2,6 +2,13 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.18.2 (v4): an entry can serve a later stage's step (docs/path-tracks.md, decided 2026-12-08).
+- **The reviewer sees every open step of the path**, not only the current stages' ones. Steps of
+  later stages carry `later_stage: true` (and "a later stage: <title>" in the step choice), and an
+  entry is linked to the step it serves, a later one included. Work prepared for a later stage
+  is toward the aim (rule entry.toward_aim). `edit_entry` accepts such a step id too.
+- Push first and the day's main step still come from the current stages only. Rules 2026-12-08.2.
+
 0.18.1 (v4): the free week runs from the aim, whoever set it, and the day-7 verdict is not
 lost (docs/app-first-run.md, decided 2026-12-08).
 - **Any `set_aim` starts the free week**, the person's own agent's (OAuth or token) as well as

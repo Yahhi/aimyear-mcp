@@ -321,7 +321,7 @@ export class Gate {
 
 /** What JEV sees: the write, the aim and the open steps, as readable JSON. */
 function jevState<F>(spec: Spec<F>, fields: F, ctx: GateContext) {
-  return { kind: spec.kind, write: spec.describe(fields), aim: ctx.aim, open_steps: ctx.steps.map(s => ({ id: s.id, title: s.title })), today: ctx.today };
+  return { kind: spec.kind, write: spec.describe(fields), aim: ctx.aim, open_steps: ctx.steps.map(s => ({ id: s.id, title: s.title, stage: s.stage_title ?? null, later_stage: !!s.later })), today: ctx.today };
 }
 
 function modelInput<F>(spec: Spec<F>, fields: F, ctx: GateContext, qs: Questions, earlier: unknown[]) {
@@ -329,7 +329,7 @@ function modelInput<F>(spec: Spec<F>, fields: F, ctx: GateContext, qs: Questions
     kind: spec.kind, tool: spec.tool, task: spec.task,
     write: spec.describe(fields),
     aim: ctx.aim ?? 'no aim set yet',
-    open_steps: ctx.steps.map(s => ({ id: s.id, title: s.title, stage: s.stage_title ?? null })),
+    open_steps: ctx.steps.map(s => ({ id: s.id, title: s.title, stage: s.stage_title ?? null, later_stage: !!s.later })),
     recent_entries: ctx.recent.slice(0, 10),
     today: ctx.today,
     questions: Object.entries(qs).map(([id, q]) => q.type === 'boolean'

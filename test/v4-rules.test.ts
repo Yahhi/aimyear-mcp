@@ -14,7 +14,7 @@ const srcFiles = (dir: string): string[] => readdirSync(dir).flatMap(f => statSy
 
 test('the rules file parses: settings, rule ids, levels, JEV questions', () => {
   const rb = rules();
-  assert.match(rb.version, /^2026-12-08\.1\+[0-9a-f]{8}$/);
+  assert.match(rb.version, /^2026-12-08\.2\+[0-9a-f]{8}$/);
   assert.equal(rb.settings.min_session_minutes, 2);
   assert.equal(rb.settings.weekly_target_default, 4);
   assert.ok(rb.rules.size >= 25);

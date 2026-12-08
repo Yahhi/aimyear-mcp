@@ -1,5 +1,5 @@
 ---
-version: 2026-12-08.1
+version: 2026-12-08.2
 jev_min_confidence: 0.85
 min_session_minutes: 2
 max_entry_minutes: 960
@@ -331,7 +331,10 @@ yes: The work moves the person's aim, as written in the aim and its path: it bui
 no: The work is not toward the aim: paid work for someone else, another project with no path to the aim, family, health routines, errands, rest.
 
 Toward the aim is judged against the aim and the path, never by words in the text. A project
-with its own path to the aim is aim work, even when it is building rather than selling.
+with its own path to the aim is aim work, even when it is building rather than selling. Work
+for any open step counts, also a step of a later stage (later_stage: true): people prepare
+the next stage while the current one runs, for example recording launch videos while the app
+is still in review. Such work is toward the aim, never "not toward the aim" for being early.
 When there is no aim yet, nothing is toward the aim.
 
 ### entry.hard
@@ -349,7 +352,8 @@ level: jev
 adjustable: no
 
 Which step of the path an entry belongs to, when the path has steps. JEV picks one of the
-current steps or "none". With no path yet, there is no step.
+open steps (the current stages' and the later stages', which are marked) or "none". Pick the
+step the work serves, even when it is in a later stage. With no path yet, there is no step.
 
 ### entry.correction
 level: code

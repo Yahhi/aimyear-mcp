@@ -132,7 +132,7 @@ export interface Path { tracks: Track[]; stages: Stage[]; steps: Step[]; updated
 export const EMPTY_PATH = (): Path => ({ tracks: [], stages: [], steps: [], updated_at: '' });
 
 /** An open step, as the classifier needs it. */
-export interface V4Step { id: string; title: string; stage_title?: string; status: Status }
+export interface V4Step { id: string; title: string; stage_title?: string; status: Status; /** a step of a later stage, not the current one */ later?: boolean }
 
 /** v4/.../users/{uid}/progress/{target}_{date}: a value of the aim (target "aim") or of a countable stage. */
 export interface Progress { id: string; target: string; value: number; date: string; note: string | null; at: string }

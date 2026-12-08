@@ -80,7 +80,7 @@ export function entrySpec(rules: RuleBook, opts: { tool: string; tracking: Track
       if (ctx.steps.length) {
         qs.step = {
           type: 'choice', instructions: rules.rule('entry.step').text,
-          criteria: { ...Object.fromEntries(ctx.steps.map(st => [st.id, st.title])), none: 'None of these steps: the entry is not about any open step of the path.' },
+          criteria: { ...Object.fromEntries(ctx.steps.map(st => [st.id, st.later ? `${st.title} (a later stage: ${st.stage_title ?? ''})` : st.title])), none: 'None of these steps: the entry is not about any open step of the path.' },
         };
       }
       return qs;

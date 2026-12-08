@@ -81,3 +81,24 @@ test('ended_on: a step done earlier is recorded as a move on that day, or not at
   await fresh.svc.setPath({ stages: [{ title: 'Twenty company conversations', steps: [{ title: 'Email 10 companies' }] }] });
   assert.match((await fresh.svc.editStep({ id: fresh.store.path.steps[0].id, status: 'done', done_note: 'all 10 emailed, 3 replied', ended_on: '2026-12-30' }) as any).requests[0].problem, /today or earlier/);
 });
+
+test('an entry can serve a later stage\'s step: the gate sees it, marked later, and edit_entry accepts it (2026-12-08)', async () => {
+  const { openStepsForJudging } = await import('../src/v4/path.js');
+  const open = openStepsForJudging(HERS);
+  assert.deepEqual(open.map(x => [x.id, !!x.later]), [['ms', false], ['bs', true], ['rl', true]]);
+  const { FakeJev, pick, yes } = await import('./v4-fakes.js');
+  const jev = new FakeJev(id => id === 'step' ? pick('rl') : yes());
+  const s = setup({ jev });
+  s.store.path = structuredClone(HERS);
+  const r = await s.svc.addEntry({ what: 'Recorded the missed-Tuesday reel, 45 s; not posted yet' }) as any;
+  assert.equal(r.result, 'done');
+  const crit = (jev.calls[0].questions.step as any).criteria;
+  assert.match(crit.rl, /a later stage: December launch/);
+  assert.equal(jev.calls[0].state && (jev.calls[0].state as any).open_steps.find((x: any) => x.id === 'rl').later_stage, true);
+  assert.equal(r.entry.step, 'rl');
+  assert.equal(r.entry.toward_aim, true);
+  const e2 = await s.svc.addEntry({ what: 'Wrote the Bluesky post texts, 3 drafts' }) as any;
+  const fixed = await s.svc.editEntry({ id: e2.entry.id, step: 'bs' }) as any;
+  assert.equal(fixed.result, 'done');
+  assert.equal(fixed.entry.step, 'bs');
+});

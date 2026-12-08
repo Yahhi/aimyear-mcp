@@ -21,9 +21,17 @@ export const stepsOf = (p: Path, stage: string): Step[] => p.steps.filter(s => s
 /** The next step of a stage: its first open step in path order. */
 export const nextStepOf = (p: Path, stage: string): Step | null => stepsOf(p, stage).find(s => isOpen(s.status)) ?? null;
 
-/** The open steps of each current stage, in order: the steps an entry can belong to. */
+/**
+ * The steps an entry can belong to: every open step of every open stage, in path order, the
+ * current stage's first and later stages' marked later (docs/path-tracks.md, 2026-12-08: people
+ * prepare the next stage while the current one runs). Push first still reads currentStages().
+ */
 export function openStepsForJudging(p: Path): V4Step[] {
-  return currentStages(p).flatMap(st => stepsOf(p, st.id).filter(s => isOpen(s.status)).map(s => ({ id: s.id, title: s.title, stage_title: st.title, status: s.status })));
+  return trackKeys(p).flatMap(k => {
+    const open = stagesOf(p, k).filter(x => isOpen(x.status));
+    return open.flatMap((st, i) => stepsOf(p, st.id).filter(s => isOpen(s.status))
+      .map(s => ({ id: s.id, title: s.title, stage_title: st.title, status: s.status, ...(i > 0 ? { later: true } : {}) })));
+  });
 }
 
 /** The aim's pace: how much per week is still needed to reach the target by the deadline. */
