@@ -49,13 +49,15 @@ SERVICE=aimyear-mcp-v4
 SA=aimyear-mcp@aimyear-app.iam.gserviceaccount.com
 
 # Not secrets (docs/DEVELOPMENT.md, "Hosted"): the Claude federation of the same service account.
-ENV="AIMYEAR_PROJECT=$PROJECT,AIMYEAR_TZ=Europe/Madrid,AIMYEAR_V4_ROOT=v4/main,TYPESAFE_MODEL=jev-latest"
-ENV="$ENV,ANTHROPIC_FEDERATION_RULE_ID=fdrl_0198djrEA7bomAzumR9kS1JZ,ANTHROPIC_ORGANIZATION_ID=56f90d91-0756-4604-8e94-314f3195fd24"
-ENV="$ENV,ANTHROPIC_SERVICE_ACCOUNT_ID=svac_01VanbEzt25gH1b31N8oMmWS,ANTHROPIC_WORKSPACE_ID=wrkspc_012JqUtDCHQ6CErwifVXb6RD"
-[ -n "${AIMYEAR_PRO_UIDS:-}" ] && ENV="$ENV,AIMYEAR_PRO_UIDS=$AIMYEAR_PRO_UIDS"
-ENV="$ENV,V4_ONBOARDING_AI_QUOTA=${V4_ONBOARDING_AI_QUOTA:-30}"
-ENV="$ENV,AIMYEAR_TICK_INVOKER=aimyear-tick-invoker@aimyear-app.iam.gserviceaccount.com"
-[ "${V4_EMAIL:-}" = 1 ] && ENV="$ENV,AIMYEAR_V4_EMAIL=1,AWS_ROLE_ARN=arn:aws:iam::539247463479:role/aimyear-mcp-ses,AWS_REGION=us-east-1"
+# Entries are separated by ";" (gcloud's ^;^ delimiter), so a value may hold commas
+# (AIMYEAR_PRO_UIDS is a comma-separated list).
+ENV="AIMYEAR_PROJECT=$PROJECT;AIMYEAR_TZ=Europe/Madrid;AIMYEAR_V4_ROOT=v4/main;TYPESAFE_MODEL=jev-latest"
+ENV="$ENV;ANTHROPIC_FEDERATION_RULE_ID=fdrl_0198djrEA7bomAzumR9kS1JZ;ANTHROPIC_ORGANIZATION_ID=56f90d91-0756-4604-8e94-314f3195fd24"
+ENV="$ENV;ANTHROPIC_SERVICE_ACCOUNT_ID=svac_01VanbEzt25gH1b31N8oMmWS;ANTHROPIC_WORKSPACE_ID=wrkspc_012JqUtDCHQ6CErwifVXb6RD"
+[ -n "${AIMYEAR_PRO_UIDS:-}" ] && ENV="$ENV;AIMYEAR_PRO_UIDS=$AIMYEAR_PRO_UIDS"
+ENV="$ENV;V4_ONBOARDING_AI_QUOTA=${V4_ONBOARDING_AI_QUOTA:-30}"
+ENV="$ENV;AIMYEAR_TICK_INVOKER=aimyear-tick-invoker@aimyear-app.iam.gserviceaccount.com"
+[ "${V4_EMAIL:-}" = 1 ] && ENV="$ENV;AIMYEAR_V4_EMAIL=1;AWS_ROLE_ARN=arn:aws:iam::539247463479:role/aimyear-mcp-ses;AWS_REGION=us-east-1"
 
 SECRETS="AIMYEAR_TOKENS=aimyear-v4-tokens:latest,TYPESAFE_API_KEY=typesafe-api-key:latest,PROBLEMS_PUBLIC_KEY=PROBLEMS_PUBLIC_KEY:latest,REVENUECAT_SECRET_KEY=REVENUECAT_SECRET_KEY:latest"
 [ "${V4_POSTING:-}" = 1 ] && SECRETS="$SECRETS,AIMYEAR_SOCIAL_KEY=AIMYEAR_SOCIAL_KEY:latest"
@@ -66,12 +68,12 @@ URL=$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$RE
 # The permanent address (Cloud Run domain mapping, Route 53 CNAME to ghs.googlehosted.com, 2026-12-07).
 # It is the OAuth issuer and the address the v4 app calls. V4_BASE_URL overrides it.
 PUBLIC_URL="${V4_BASE_URL:-https://api.aimyear.com}"
-ENV="$ENV,AIMYEAR_BASE_URL=$PUBLIC_URL"
+ENV="$ENV;AIMYEAR_BASE_URL=$PUBLIC_URL"
 
 gcloud run deploy "$SERVICE" --source . --project "$PROJECT" --region "$REGION" \
   --service-account "$SA" --allow-unauthenticated \
   --command node --args dist/v4/index.js \
-  --set-env-vars "$ENV" \
+  --set-env-vars "^;^$ENV" \
   --update-secrets "$SECRETS" \
   --quiet
 
