@@ -788,8 +788,9 @@ export class V4Service {
       const record = whole?.record?.length ? whole : null;
       if (record && j.reasons.includes('too_early') && record.record!.some(e => e.before_aim)) j.reasons = ['past_record'];
       // The first week (rule verdict.first_week): the week is the record, judged against the "before".
-      // A first week under the weekly target is behind, said as it was; otherwise the label stands.
-      if (first && j.label === 'on_track' && first.days_toward_aim.week < s.weekly_target) { j.label = 'behind'; j.reasons = ['first_week_short']; }
+      // A first week under the weekly target is behind, said as it was, once its 7 days are there
+      // (day 7 or later); before that the label stands.
+      if (first && first.day >= 7 && j.label === 'on_track' && first.days_toward_aim.week < s.weekly_target) { j.label = 'behind'; j.reasons = ['first_week_short']; }
       else if (first && j.reasons.includes('too_early')) j.reasons = ['first_week'];
       if (record && !j.ideas.length) j.ideas = vault.filter(v => v.kind === 'idea' && v.status === 'waiting').slice(0, 8).map(v => ({ id: v.id, text: v.text, fit: v.fit }));
       const facts = periodFacts({ period: 'week', date: today, today, tz: s.timezone, aim, path, entries, progress, weeklyTarget: s.weekly_target, minSession: this.rules.settings.min_session_minutes, quiet: true, aimStart });

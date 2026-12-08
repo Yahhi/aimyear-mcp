@@ -82,6 +82,12 @@ test('first_week: a bad week is said as it was, and labelled behind, not "on tra
   assert.equal(m.verdict.label, 'behind');
   assert.deepEqual(m.verdict.reasons, ['first_week_short']);
   assert.match(m.verdict.words, /the first week had fewer days toward the aim than the weekly target/);
+  // Before day 7 the week is not over: the label stands.
+  mon.setNow(new Date('2026-12-09T12:00:00Z'));
+  const early = await mon.svc.getReview({ period: 'first_week' }) as any;
+  assert.equal(early.first_week.day, 3);
+  assert.equal(early.verdict.label, 'on_track');
+  assert.deepEqual(early.verdict.reasons, ['first_week']);
   const full = await week({ reviewer: null, start: new Date('2026-12-07T09:00:00Z') });
   for (const d of ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10']) full.store.entries.set(d, entry(d, `Called 2 clients about the price on ${d}`, { hard: true }));
   full.setNow(new Date('2026-12-13T12:00:00Z'));

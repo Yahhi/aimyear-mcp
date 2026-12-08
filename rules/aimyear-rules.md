@@ -510,8 +510,8 @@ in numbers, or says plainly that there is none. A bad week is said as it was: fe
 nothing hard, nothing back. No cheerleading, no praise for trying, no "great start", no
 softening a week that did not change anything; never invent a difference the numbers do not
 show. Then what to push first, as always. The label comes from the rules above, with one
-change for this week, in code: a first week with fewer days toward the aim than the weekly
-target is behind, never "on track" for being the first week.
+change for this week, in code: from day 7, a first week with fewer days toward the aim than the
+weekly target is behind, never "on track" for being the first week.
 
 ### verdict.push_first
 level: model
