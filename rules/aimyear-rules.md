@@ -498,6 +498,21 @@ plainly what worked, what did not, and what to try instead (an idea from the vau
 way to the same stage). A new aim with entries behind it is judged on them: never "too early"
 or "not enough record" when there is a record. The label still comes from the rules above.
 
+### verdict.first_week
+level: model
+adjustable: no
+
+Asked for the first week (`get_review` period `first_week`, day 7 of the free week), the
+verdict sets the 7 days since the aim against the person's own "before": days toward the aim
+against days last week, entries on the hard part against when the hard part was last done,
+what came back, and control before and after when both were given. It names the difference
+in numbers, or says plainly that there is none. A bad week is said as it was: fewer days,
+nothing hard, nothing back. No cheerleading, no praise for trying, no "great start", no
+softening a week that did not change anything; never invent a difference the numbers do not
+show. Then what to push first, as always. The label comes from the rules above, with one
+change for this week, in code: a first week with fewer days toward the aim than the weekly
+target is behind, never "on track" for being the first week.
+
 ### verdict.push_first
 level: model
 adjustable: emphasis

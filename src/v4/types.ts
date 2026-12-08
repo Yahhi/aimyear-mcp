@@ -216,7 +216,7 @@ export interface VaultItem {
   updated_at: string;
 }
 
-/** v4/.../users/{uid}/reviews/{id}: a stored verdict; id is the date (the day's verdict) or week-<monday>. */
+/** v4/.../users/{uid}/reviews/{id}: a stored verdict; id is the date (the day's verdict), week-<monday>, or first-week (day 7). */
 export interface Verdict {
   id: string;
   date: string;

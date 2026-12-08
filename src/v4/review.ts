@@ -8,19 +8,20 @@ import { roundHalf } from '../domain/numbers.js';
 import { aimDays, counts, datesOf } from './days.js';
 import { currentStages, nextStepOf, stagesOf, trackKeys } from './path.js';
 import type { Settings } from './rules.js';
-import { isOpen, type Entry, type Path, type Progress, type Stage, type V4Aim, type VaultItem } from './types.js';
+import { isOpen, type Entry, type HardLastDone, type Onboarding, type OnboardingBefore, type OnboardingReason, type Path, type Progress, type Stage, type V4Aim, type VaultItem } from './types.js';
 import { itemState } from './vault.js';
 
-export const PERIODS = ['day', 'week', 'month', 'all'] as const;
+export const PERIODS = ['day', 'week', 'month', 'all', 'first_week'] as const;
 export type Period = (typeof PERIODS)[number];
 
 /**
  * The dates a period covers: the day; Monday to Sunday; the calendar month; all: the whole
  * record behind the aim, from `allFrom` (the first entry toward the aim, or the aim's start if
- * earlier) to the date.
+ * earlier) to the date; first_week: the 7 days from `allFrom` (day 1 of the free week).
  */
 export function periodRange(period: Period, date: string, allFrom?: string): { from: string; to: string } {
   if (period === 'day') return { from: date, to: date };
+  if (period === 'first_week') { const from = allFrom ?? date; return { from, to: addDays(from, 6) }; }
   if (period === 'all') return { from: allFrom && allFrom < date ? allFrom : date, to: date };
   if (period === 'week') { const s = weekStart(date); return { from: s, to: addDays(s, 6) }; }
   const from = `${date.slice(0, 7)}-01`;
@@ -67,7 +68,7 @@ const inRange = (iso: string | null, from: string, to: string) => !!iso && iso.s
 export function periodFacts(o: {
   period: Period; date: string; today: string; tz: string; aim: V4Aim | null; path: Path; entries: Entry[]; progress: Progress[];
   weeklyTarget: number; minSession: number; quiet: boolean; aimStart: string | null;
-  /** Period all: where the record starts. */
+  /** Period all: where the record starts; first_week: day 1. */
   allFrom?: string;
 }): Facts {
   const { from, to } = periodRange(o.period, o.date, o.allFrom);
@@ -99,7 +100,7 @@ export function periodFacts(o: {
     } : null,
   };
   if (!o.quiet) facts.minutes_toward_aim = toward.reduce((a, e) => a + (e.minutes ?? 0), 0);
-  if (o.period === 'all') {
+  if (o.period === 'all' || o.period === 'first_week') {
     facts.record = [...toward].sort((a, b) => a.at.localeCompare(b.at)).slice(-40)
       .map(e => ({ date: e.date, what: e.what, hard: e.hard, before_aim: !!o.aimStart && e.date < o.aimStart }));
   }
@@ -109,11 +110,11 @@ const roundOrNull = (x: number | null) => (x === null ? null : roundHalf(x, 1));
 
 /** The facts in plain words (no minutes, no percentages). */
 export function factsSentence(f: Facts): string {
-  const when = f.period === 'day' ? (f.from) : f.period === 'week' ? `the week of ${f.from}` : f.period === 'all' ? `Since ${f.from}` : f.from.slice(0, 7);
+  const when = f.period === 'day' ? (f.from) : f.period === 'week' ? `the week of ${f.from}` : f.period === 'first_week' ? `The first week, ${f.from} to ${f.to}` : f.period === 'all' ? `Since ${f.from}` : f.from.slice(0, 7);
   const parts = [
     f.period === 'all' ? `${when}: ${f.entries_toward_aim} entr${f.entries_toward_aim === 1 ? 'y' : 'ies'} toward the aim${f.hard_share !== null ? `, ${f.hard_share >= 0.5 ? 'mostly' : f.hard_share > 0 ? 'some' : 'none'} on the hard part` : ''}, on ${f.days_toward_aim} day${f.days_toward_aim === 1 ? '' : 's'} in ${f.weeks.length} week${f.weeks.length === 1 ? '' : 's'}.` :
     f.period === 'day' ? `${when}: ${f.days_toward_aim ? 'a day toward the aim' : 'not a day toward the aim'}, ${f.entries} entr${f.entries === 1 ? 'y' : 'ies'}, ${f.entries_toward_aim} toward the aim.`
-      : `${when}: ${f.days_toward_aim} day${f.days_toward_aim === 1 ? '' : 's'} toward the aim${f.period === 'week' ? ` of ${f.weekly_target}` : `, ${f.weeks.filter(w => w.met).length} of ${f.weeks.length} weeks met the target`}; ${f.entries_toward_aim} entr${f.entries_toward_aim === 1 ? 'y' : 'ies'} toward the aim${f.hard_share !== null ? `, ${f.hard_share >= 0.5 ? 'mostly' : f.hard_share > 0 ? 'some' : 'none'} on the hard part` : ''}.`,
+      : `${when}: ${f.days_toward_aim} day${f.days_toward_aim === 1 ? '' : 's'} toward the aim${f.period === 'week' ? ` of ${f.weekly_target}` : f.period === 'first_week' ? '' : `, ${f.weeks.filter(w => w.met).length} of ${f.weeks.length} weeks met the target`}; ${f.entries_toward_aim} entr${f.entries_toward_aim === 1 ? 'y' : 'ies'} toward the aim${f.hard_share !== null ? `, ${f.hard_share >= 0.5 ? 'mostly' : f.hard_share > 0 ? 'some' : 'none'} on the hard part` : ''}.`,
     f.steps_done.length ? `Done: ${f.steps_done.map(s => `"${s.title}"`).join(', ')}.` : '',
     f.steps_stopped.length ? `Stopped: ${f.steps_stopped.map(s => `"${s.title}"`).join(', ')}.` : '',
     f.progress.length ? `The number moved ${f.progress.length} time${f.progress.length === 1 ? '' : 's'}.` : '',
@@ -137,7 +138,7 @@ export interface IdeaCandidate { id: string; text: string; fit: string }
 
 export interface Judgement {
   label: Label;
-  /** Why, as codes: week_short, below_line, stage_overdue, effort_without_outcome, too_early, past_record (a new aim with earlier entries behind it), fine. */
+  /** Why, as codes: week_short, below_line, stage_overdue, effort_without_outcome, too_early, past_record (a new aim with earlier entries behind it), fine; the first week (service.ts): first_week, first_week_short. */
   reasons: string[];
   /** not_working: the track (title, or null for the whole path) that has had effort and no outcome. */
   track: { id: string | null; title: string | null; weeks: number } | null;
@@ -268,4 +269,80 @@ export function staleStages(p: Path, today: string): StaleStage[] {
     const why: StaleStage['why'] | null = st.due && st.due < today ? 'overdue' : !open.length ? 'no_open_step' : open.every(x => x.hard === false) ? 'no_hard_step' : null;
     return why ? [{ id: st.id, title: st.title, why }] : [];
   });
+}
+
+// ---------- day 7: the first week against the "before" ----------
+
+/** The per-reason question of the "before" (docs/app-first-run.md); stuck and wish have none. */
+const REASON_QUESTION = { ideas: 'open_ideas', time: 'free_hours_week', streaks: 'plans_dropped_year' } as const;
+
+/**
+ * The first week (day 1 to day 7 of the free week) next to the person's own "before"
+ * (get_review period first_week, rule verdict.first_week). Numbers only; the verdict says what
+ * they mean. A missing "before" answer is null, never a guess.
+ */
+export interface FirstWeek {
+  from: string; to: string;
+  /** 1 to 7: the day of the first week today (7 once it is over). */
+  day: number;
+  /** The 7 days are over (today is after day 7). */
+  ended: boolean;
+  before: OnboardingBefore | null;
+  days_toward_aim: { before: number | null; week: number };
+  /** Entries on the hard part this week, and when the person said they last did it. */
+  hard: { before_last_done: HardLastDone | null; week: number; first_on: string | null };
+  /** What came back: the week's entries toward the aim (their words may say it), steps done with their done notes, the number's values. */
+  came_back: {
+    entries: { date: string; what: string; hard: boolean | null }[];
+    steps_done: { title: string; done_note: string | null; on: string | null }[];
+    progress: { target: string; value: number; date: string; note: string | null }[];
+  };
+  control: { before: number | null; after: number | null };
+  /** The per-reason question: its answer before, and the same thing now where the record has it (ideas: waiting ideas in the vault; time: hours toward the aim, not in quiet or moves tracking). */
+  by_reason: { reason: OnboardingReason; question: string; before: number | null; week: number | null } | null;
+}
+
+export function firstWeekOf(o: { facts: Facts; today: string; onboarding: Onboarding | undefined; path: Path; vault: VaultItem[]; quiet: boolean }): FirstWeek {
+  const f = o.facts;
+  const before = o.onboarding?.before ?? null;
+  const record = f.record ?? [];
+  const hard = record.filter(e => e.hard === true);
+  const reason = o.onboarding?.reason;
+  const q = reason && reason in REASON_QUESTION ? REASON_QUESTION[reason as keyof typeof REASON_QUESTION] : null;
+  const weekValue = q === 'open_ideas' ? o.vault.filter(v => v.kind === 'idea' && v.status === 'waiting').length
+    : q === 'free_hours_week' && !o.quiet && f.minutes_toward_aim !== undefined ? roundHalf(f.minutes_toward_aim / 60, 1) : null;
+  return {
+    from: f.from, to: f.to,
+    day: Math.min(7, Math.max(1, daysBetween(f.from, o.today) + 1)),
+    ended: o.today > f.to,
+    before,
+    days_toward_aim: { before: before?.days_last_week ?? null, week: f.days_toward_aim },
+    hard: { before_last_done: before?.hard_last_done ?? null, week: hard.length, first_on: hard[0]?.date ?? null },
+    came_back: {
+      entries: record.map(e => ({ date: e.date, what: e.what, hard: e.hard })),
+      steps_done: f.steps_done.map(s => ({ title: s.title, done_note: s.done_note, on: o.path.steps.find(x => x.id === s.id)?.ended_at?.slice(0, 10) ?? null })),
+      progress: f.progress,
+    },
+    control: { before: before?.control ?? null, after: o.onboarding?.control_after ?? null },
+    by_reason: reason && q ? { reason, question: q, before: (before?.[q] as number | undefined) ?? null, week: weekValue } : null,
+  };
+}
+
+const HARD_WORDS: Record<HardLastDone, string> = { this_week: 'the week before', this_month: 'earlier this month', longer: 'longer ago', never: 'never' };
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The first week against the "before", in plain words from the numbers only (no praise, no softening). */
+export function firstWeekSentence(w: FirstWeek): string {
+  const d = w.days_toward_aim, h = w.hard;
+  const days = d.before === null ? `${plural(d.week, 'day')} toward the aim.`
+    : d.week > d.before ? `${plural(d.week, 'day')} toward the aim, against ${d.before} the week before: ${d.week - d.before} more.`
+      : d.week === d.before ? `${plural(d.week, 'day')} toward the aim, the same as the week before.`
+        : `${plural(d.week, 'day')} toward the aim, against ${d.before} the week before: ${d.before - d.week} fewer.`;
+  const hardWords = `${h.week ? `${plural(h.week, 'entry', 'entries')} on the hard part` : 'Nothing on the hard part'}${h.before_last_done ? ` (before: last done ${HARD_WORDS[h.before_last_done]})` : ''}.`;
+  const back = w.came_back.steps_done.length || w.came_back.progress.length
+    ? `${w.came_back.steps_done.length ? `${plural(w.came_back.steps_done.length, 'step')} done` : ''}${w.came_back.steps_done.length && w.came_back.progress.length ? ', ' : ''}${w.came_back.progress.length ? `the number moved ${plural(w.came_back.progress.length, 'time')}` : ''}.`
+    : w.came_back.entries.length ? 'No step done and the number did not move.' : 'Nothing on the record toward the aim.';
+  const c = w.control;
+  const control = c.before !== null && c.after !== null ? ` In control of the week: ${c.before} of 5 before, ${c.after} now.` : '';
+  return `The first week, ${w.ended ? 'all 7 days' : `day ${w.day} of 7`}: ${days} ${hardWords} ${back[0].toUpperCase()}${back.slice(1)}${control}`;
 }

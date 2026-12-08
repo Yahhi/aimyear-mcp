@@ -82,4 +82,6 @@ test('rule entry.concrete: any one of the four is enough; "nothing came back yet
   assert.match(r.ask!.yes, /Built the booking page and a price list; what came back: nothing yet, nobody saw it/);
   assert.match(r.text, /never a reason to ask again/);
   assert.match(r.text, /Any ONE of the four is enough/);
+  assert.equal(rules().rule('verdict.first_week').adjustable, 'no');
+  assert.equal(rules().rule('settings.onboarding').level, 'code');
 });

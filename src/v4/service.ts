@@ -15,12 +15,12 @@ import { reasoned, type ProCheck, type ReasonedResult } from './pro-line.js';
 import { resolveStyle, type StyleSource } from './styles.js';
 import type { V4Store } from './store.js';
 import { isOpen, WEEKDAYS, type Area, type DayLevel, type DayShape, type Entry, type Path, type Progress, type ShapeBlock, type Stage, type Status, type Step, type Tracking, type V4Aim, type V4Settings, type VaultItem, type VaultKind, type IdeaStatus, type Verdict, type Weekday, type Onboarding } from './types.js';
-import { factsSentence, judge, periodFacts, periodRange, type Facts, type Label, type Period } from './review.js';
+import { factsSentence, firstWeekOf, firstWeekSentence, judge, periodFacts, periodRange, type Facts, type FirstWeek, type Label, type Period } from './review.js';
 
 /** Period all reads entries from here: older than any AimYear record. */
 const RECORD_START = '2000-01-01';
 import { V4Plans } from './plan.js';
-import { freeWeekRuns, freeWeekStart, freeWeekView, type Access, type FreeWeekStart, type FreeWeekView } from './free-week.js';
+import { firstWeekRange, freeWeekRuns, freeWeekStart, freeWeekView, type Access, type FreeWeekStart, type FreeWeekView } from './free-week.js';
 import { aboutPerson, currentStageIds, itemViews, matches, needsPlacing, nowFitText, quote, type ItemView } from './vault.js';
 
 export interface ServiceDeps {
@@ -768,7 +768,7 @@ export class V4Service {
    * from the strongest model, checked against the candidates. Once a day: get_brief reuses the
    * day's stored verdict; get_review (fresh) makes a new one.
    */
-  private async verdict(s: V4Settings, today: string, fresh: boolean, whole?: Facts): Promise<ReasonedResult<Verdict | null>> {
+  private async verdict(s: V4Settings, today: string, fresh: boolean, whole?: Facts, first?: FirstWeek): Promise<ReasonedResult<Verdict | null>> {
     return reasoned(this.mayReason, this.store.uid, 'verdict', async () => {
       const aim = await this.store.getAim();
       if (!aim) return null;
@@ -787,13 +787,17 @@ export class V4Service {
       // behind it is not "too early"; the ideas are there to say what to try instead.
       const record = whole?.record?.length ? whole : null;
       if (record && j.reasons.includes('too_early') && record.record!.some(e => e.before_aim)) j.reasons = ['past_record'];
+      // The first week (rule verdict.first_week): the week is the record, judged against the "before".
+      // A first week under the weekly target is behind, said as it was; otherwise the label stands.
+      if (first && j.label === 'on_track' && first.days_toward_aim.week < s.weekly_target) { j.label = 'behind'; j.reasons = ['first_week_short']; }
+      else if (first && j.reasons.includes('too_early')) j.reasons = ['first_week'];
       if (record && !j.ideas.length) j.ideas = vault.filter(v => v.kind === 'idea' && v.status === 'waiting').slice(0, 8).map(v => ({ id: v.id, text: v.text, fit: v.fit }));
       const facts = periodFacts({ period: 'week', date: today, today, tz: s.timezone, aim, path, entries, progress, weeklyTarget: s.weekly_target, minSession: this.rules.settings.min_session_minutes, quiet: true, aimStart });
       const ruleId = `verdict.${j.label}`;
       const out = await this.gate.reason({
         uid: this.store.uid, tool: 'get_review', what: 'verdict', tier: 'opus', style,
-        task: `Write the verdict for today. The label is decided already, by rule ${ruleId}: "${j.label}" (reasons: ${j.reasons.join(', ')}). Do not change it. "words": two or three plain sentences to the person: the label in words, the facts behind it, and what to push first (rule verdict.push_first). Never praise hours; speak in days, entries, steps and the number. "steps" holds every open step of each track: current: true for the track's current stage, false for a later stage. Never say a step is the only open one when others are listed. "step_id": for on_track and behind, the id of one step from "steps" (for behind, the one that would move the number most); prefer a hard step of a current stage; when no current stage has a hard open step, you may push a hard step from a later stage and say it is moved forward. For not_working, a step only if no idea fits. ${record ? `This is the honest second opinion over the whole record behind the aim (rule verdict.record): "whole_record.entries" is every entry toward the aim since ${record.from}, before_aim: true for those from before the aim was set; an entry's words may say what came back. Weigh what was tried and what came back: say plainly what worked, what did not, and what to try instead (an idea from "ideas" by idea_id, or another way to the same stage, said in "words"). Never say the aim is too new or that there is not enough record: there is a record, judge it. "words": three or four plain sentences. ` : ''}"stale_stages" are current stages that look done or stale (overdue, preparation only, or no open step): say so plainly and suggest stopping it with a reason, or reordering, or naming its next step. "idea_id": for not_working, one idea from "ideas" that tries another way, or null. "question": for not_working with no fitting idea, the one question to ask the person; else "". "why": one short line on why that first.`,
-        input: { label: j.label, reasons: j.reasons, track: j.track, aim: { title: aim.title, kind: aim.kind, metric: aim.metric ?? null, value: aim.value ?? aim.baseline ?? null, target: aim.target ?? null, deadline: aim.deadline }, this_week: facts, ...(record ? { whole_record: { from: record.from, entries_toward_aim: record.entries_toward_aim, days_toward_aim: record.days_toward_aim, weeks: record.weeks.length, hard_share: record.hard_share, entries: record.record, steps_done: record.steps_done, steps_stopped: record.steps_stopped, progress: record.progress } } : {}), steps: j.steps, stale_stages: j.stale, ideas: j.ideas, stopped_recently: facts.steps_stopped },
+        task: `Write the verdict for today. The label is decided already, by rule ${ruleId}: "${j.label}" (reasons: ${j.reasons.join(', ')}). Do not change it. "words": two or three plain sentences to the person: the label in words, the facts behind it, and what to push first (rule verdict.push_first). Never praise hours; speak in days, entries, steps and the number. "steps" holds every open step of each track: current: true for the track's current stage, false for a later stage. Never say a step is the only open one when others are listed. "step_id": for on_track and behind, the id of one step from "steps" (for behind, the one that would move the number most); prefer a hard step of a current stage; when no current stage has a hard open step, you may push a hard step from a later stage and say it is moved forward. For not_working, a step only if no idea fits. ${record ? `This is the honest second opinion over the whole record behind the aim (rule verdict.record): "whole_record.entries" is every entry toward the aim since ${record.from}, before_aim: true for those from before the aim was set; an entry's words may say what came back. Weigh what was tried and what came back: say plainly what worked, what did not, and what to try instead (an idea from "ideas" by idea_id, or another way to the same stage, said in "words"). Never say the aim is too new or that there is not enough record: there is a record, judge it. "words": three or four plain sentences. ` : ''}${first ? `This is day ${first.day} of the person's first week with AimYear (rule verdict.first_week): "first_week" sets the 7 days from ${first.from} against their own "before" answers. "words": three or four plain sentences that name the difference in numbers (days toward the aim against days last week, entries on the hard part against when they last did it, what came back, control before and after when both are given), or say plainly that there is none. A bad week is said as it was. No cheerleading, no praise for trying, no softening; never a difference the numbers do not show. Then what to push first. ` : ''}"stale_stages" are current stages that look done or stale (overdue, preparation only, or no open step): say so plainly and suggest stopping it with a reason, or reordering, or naming its next step. "idea_id": for not_working, one idea from "ideas" that tries another way, or null. "question": for not_working with no fitting idea, the one question to ask the person; else "". "why": one short line on why that first.`,
+        input: { label: j.label, reasons: j.reasons, track: j.track, aim: { title: aim.title, kind: aim.kind, metric: aim.metric ?? null, value: aim.value ?? aim.baseline ?? null, target: aim.target ?? null, deadline: aim.deadline }, this_week: facts, ...(record ? { whole_record: { from: record.from, entries_toward_aim: record.entries_toward_aim, days_toward_aim: record.days_toward_aim, weeks: record.weeks.length, hard_share: record.hard_share, entries: record.record, steps_done: record.steps_done, steps_stopped: record.steps_stopped, progress: record.progress } } : {}), ...(first ? { first_week: first } : {}), steps: j.steps, stale_stages: j.stale, ideas: j.ideas, stopped_recently: facts.steps_stopped },
         schema: { type: 'object', additionalProperties: false, required: ['words', 'step_id', 'idea_id', 'question', 'why'], properties: { words: { type: 'string' }, step_id: { type: ['string', 'null'] }, idea_id: { type: ['string', 'null'] }, question: { type: 'string' }, why: { type: 'string' } } },
         parse: x => {
           const o = x as Record<string, unknown>;
@@ -807,8 +811,11 @@ export class V4Service {
       const pickIdea = j.label === 'not_working' ? idea ?? (out ? null : j.ideas[0] ?? null) : idea;
       const question = j.label === 'not_working' && !pickIdea ? (out?.question || `${j.track?.title ? `"${j.track.title}"` : 'This way'} has had ${j.track!.weeks} weeks of effort and the number has not moved. What else could reach the aim?`) : null;
       const v: Verdict = {
-        id: today, date: today, label: j.label, reasons: j.reasons,
-        words: out?.words || codeWords(j.label, j.reasons, j.track, pickStep?.title ?? null, j.stale, record),
+        // The first week's verdict is kept on its own, so the day's verdict in get_brief stays the day's.
+        id: first ? 'first-week' : today, date: today, label: j.label, reasons: j.reasons,
+        words: out?.words || (first
+          ? `${firstWeekSentence(first)}${j.label === 'on_track' ? (pickStep ? ` First: "${pickStep.title}".` : '') : ` ${codeWords(j.label, j.reasons, j.track, pickStep?.title ?? null, j.stale, record)}`}`
+          : codeWords(j.label, j.reasons, j.track, pickStep?.title ?? null, j.stale, record)),
         push_first: { step: pickStep ? { id: pickStep.id, title: pickStep.title, stage: pickStep.stage, later: !pickStep.current } : null, idea: pickIdea ? { id: pickIdea.id, text: pickIdea.text } : null, question, why: out?.why || (pickStep ? (!pickStep.current ? `No current stage has a hard step left; this hard step of "${pickStep.stage}" moves forward.` : pickStep.hard ? 'It is the hard part of the current stage.' : 'It is the next step of the current stage.') : '') },
         track: j.track, stale: j.stale, judged_by: out ? 'opus' : 'code', at: this.now().toISOString(), rules_version: this.rules.version, basis,
       };
@@ -817,11 +824,37 @@ export class V4Service {
     });
   }
 
+  /**
+   * Day 7 (get_review period first_week, rule verdict.first_week): the 7 days from day 1 of the
+   * free week (for an account whose aim came from an agent, from the day the aim was set) next
+   * to the onboarding's "before", then the verdict (Pro, the free week included).
+   */
+  private async firstWeekReview(s: V4Settings, today: string): Promise<Reply> {
+    const aim = await this.store.getAim();
+    if (!aim) return refused('No aim yet, so there is no first week to look at. set_aim first.', { code: 'no_aim' });
+    const fw = await this.freeWeek();
+    const aimStart = this.aimStart(aim, s.timezone, today);
+    const start = fw?.start_date ?? aimStart;
+    const { from, to } = firstWeekRange(start);
+    const [path, entries, progress, vault] = await Promise.all([
+      this.store.getPath(), this.store.listEntries(addDays(weekStart(from), -1), to), this.store.listProgress(), this.store.listVault(),
+    ]);
+    const quiet = s.tracking !== 'time';
+    const facts = periodFacts({ period: 'first_week', date: from, today, tz: s.timezone, aim, path, entries, progress, weeklyTarget: s.weekly_target, minSession: this.rules.settings.min_session_minutes, quiet, aimStart, allFrom: from });
+    const first = firstWeekOf({ facts, today, onboarding: s.onboarding, path, vault, quiet });
+    const v = await this.verdict(s, today, true, undefined, first);
+    const verdictWords = v.available ? (v.value ? ` ${v.value.words}` : '') : ' The verdict and what to push first come with Pro.';
+    return done(`${firstWeekSentence(first)}${verdictWords}`, {
+      facts, first_week: first, verdict: v.available ? v.value : null, ...(v.available ? {} : { pro_required: true, feature: 'verdict' }), ...(quiet ? { quiet_numbers: true } : {}),
+    });
+  }
+
   /** Facts of a day, a week or a month (free), then the verdict and what to push first (Pro). */
   async getReview(a: { period?: Period; date?: string }): Promise<Reply> {
     const s = await this.settings();
     const today = localDate(this.now(), s.timezone);
     const period = a.period ?? 'week';
+    if (period === 'first_week') return this.firstWeekReview(s, today);
     const date = a.date ?? today;
     if (!isValidDate(date) || date > today) return needsChanges([{ field: 'date', problem: 'date is YYYY-MM-DD, today or earlier.', example: today }]);
     const aim = await this.store.getAim();
@@ -965,7 +998,7 @@ function codeWords(label: Label, reasons: string[], track: Verdict['track'], ste
   const first = `${staleWords}${step ? ` First: "${step}".` : ''}`;
   if (label === 'not_working') return `${track?.title ? `"${track.title}"` : 'The current way'} has had effort for ${track?.weeks} weeks and the number has not moved: it is not working yet. Try another way.${first}`;
   if (label === 'behind') {
-    const why = reasons.map(r => ({ week_short: 'last week had fewer days toward the aim than the target', below_line: 'the number is below where it should be by now', stage_overdue: 'a current stage is past its due date' } as Record<string, string>)[r]).filter(Boolean).join('; ');
+    const why = reasons.map(r => ({ week_short: 'last week had fewer days toward the aim than the target', first_week_short: 'the first week had fewer days toward the aim than the weekly target', below_line: 'the number is below where it should be by now', stage_overdue: 'a current stage is past its due date' } as Record<string, string>)[r]).filter(Boolean).join('; ');
     return `Behind: ${why}.${first}`;
   }
   if (reasons.includes('past_record') && whole) return `On track: the aim is new, and ${whole.entries_toward_aim} entr${whole.entries_toward_aim === 1 ? 'y' : 'ies'} toward it since ${whole.from} are behind it. Look at what came back from each before repeating it.${first}`;
