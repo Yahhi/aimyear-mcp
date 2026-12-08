@@ -2,6 +2,28 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.18.0 (v4): the free first week, the onboarding's "before", the day-7 review, and the same
+answer for the same entry (rules 2026-12-08.1).
+- **The free first week** (docs/pricing.md, 2026-12-08): the first aim saved with the app's
+  Firebase sign-in starts 7 days with everything Pro has (reasoned answers, `POST /devices`,
+  pushes and timer reminders, posting), for the app and the person's agents alike; then the
+  answers are exactly as without Pro. Stored once on the account; a changed aim never restarts
+  it. `get_brief` and `get_settings` carry `access` (`pro`, `free_week` or `free`) and
+  `free_week` (`started_at`, `ends_at`, `day` 1 to 7, `ended`, or null); `set_aim` that starts
+  it carries `free_week`. Real Pro wins.
+- **`set_settings` `onboarding`**: `reason`, `version`, `source`, `before`
+  (`days_last_week`, `hard_last_done`, `open_ideas`, `free_hours_week`, `plans_dropped_year`,
+  `control`) and later `control_after`, merged field by field, checked in code only (rule
+  settings.onboarding), returned by `get_settings` under `settings.onboarding`.
+- **`get_review` `period: "first_week"`**: the 7 days from day 1 next to the "before"
+  (`first_week`: days toward the aim, hard entries, what came back, control before and after,
+  the per-reason question), then the verdict (rule verdict.first_week: the difference or its
+  absence, said plainly; a first week under the weekly target is `behind`).
+- **The gate**: rule entry.concrete now says any one of who, what was made, how many or what
+  came back is enough, and "nothing came back yet" is a valid outcome. Model decisions are
+  remembered per account for a day (rules version, kind, normalized write, aim), so a retry of
+  the same text gets the same answer. `scripts/gate-repeat.py` is the opt-in repeat test.
+
 0.17.1 (v4): `get_review` takes `period: "all"`: the whole record behind the aim, from its
 first entry toward the aim (also from before the aim was set) to the date. The facts list
 those entries (`facts.record`, `before_aim` marked); the verdict (Pro) weighs what was tried

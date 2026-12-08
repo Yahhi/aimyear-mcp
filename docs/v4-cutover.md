@@ -72,11 +72,14 @@ at the same time. Options for Valentina:
 7. Migration: `npx tsx scripts/v4-migrate.ts --uid <uid>` (dry run, counts), then `--apply`
    per person. Valentina's v4 account already has an aim and path: hers needs `--force` (it
    replaces the v4 path and settings with the old ones) or no migration at all.
+   A migrated aim does not start the free first week (0.18.0, `src/v4/free-week.ts`): only an
+   aim saved with the app's own sign-in does. People who already pay keep Pro as before; a
+   migrated person without Pro gets the free week only if the app saves an aim for them.
 8. Update the `/aim` skill everywhere it is installed (`skills/aim` in this repo becomes
    `skills/aim-v4`; the AimYear plugin for Claude Code, the ChatGPT plugin, Codex) and the
    landing page's tool list.
 9. Republish the MCP Registry entry (`io.github.Yahhi/aimyear-mcp`) right after the domain
-   moves: `server.json` already says 0.17.0 and `https://mcp.aimyear.com/mcp`. Add the
+   moves: `server.json` already says 0.18.0 and `https://mcp.aimyear.com/mcp`. Add the
    `mcp-surface/1` block under `_meta` → `io.modelcontextprotocol.registry/publisher-provided`
    with the hash from `surface-v4.lock.json` (`npm run surface-lock-v4` writes it; the test
    `test/surface-v4.test.ts` fails when the surface changes without a new V4_VERSION). Until
