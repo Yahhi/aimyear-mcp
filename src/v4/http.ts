@@ -42,6 +42,7 @@ import { claudeReviewerFromEnv } from './gate/claude.js';
 import { Gate } from './gate/gate.js';
 import { jevFromEnv } from './gate/jev.js';
 import { firestoreGateLog } from './gate/log.js';
+import { firestoreGateCache } from './gate/cache.js';
 import { rules } from './rules.js';
 import { V4Service } from './service.js';
 import { FirestoreV4Store, firestoreStyles, v4Root } from './store.js';
@@ -49,7 +50,7 @@ import { stylesEnabled } from './styles.js';
 import { registerV4Tools, V4_INSTRUCTIONS, V4_TOOL_NAMES } from './tools.js';
 
 /** v4's own release: above the old server's 0.16.0, recorded in surface-v4.lock.json (test/surface-v4.test.ts). */
-export const V4_VERSION = '0.17.1';
+export const V4_VERSION = '0.18.0';
 
 export function buildV4Server(svc: V4Service | null, who = '', account: V4Account | null = null, posting: V4Posting | null = null): McpServer {
   const server = new McpServer({ name: 'aimyear', version: V4_VERSION }, { instructions: V4_INSTRUCTIONS });
@@ -74,7 +75,7 @@ export const productionPush = (): PushDeps => (realPush ??= { sender: realPushSe
 export function productionServices() {
   const rb = rules();
   const root = v4Root();
-  const gate = new Gate({ rules: rb, jev: jevFromEnv(), reviewer: claudeReviewerFromEnv(), log: firestoreGateLog(initFirestore, root) });
+  const gate = new Gate({ rules: rb, jev: jevFromEnv(), reviewer: claudeReviewerFromEnv(), log: firestoreGateLog(initFirestore, root), cache: firestoreGateCache(initFirestore, root) });
   const styles = stylesEnabled() ? firestoreStyles(initFirestore(), root) : null;
   return (uid: string) => new V4Service({
     store: new FirestoreV4Store(uid, initFirestore(), root), gate, isPro: u => v4Pro(root).isPro(u),

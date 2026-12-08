@@ -27,6 +27,7 @@ import { needsChanges, refused, type Change, type Reply, type Request, type Revi
 import { JEV_USD_PER_JUDGMENT, type Answer, type Decider, type Questions } from './jev.js';
 import { costOf, MODELS, type Reviewer, type Tier } from './claude.js';
 import { emitGateLine, type GateLog, type GateLogRecord, type Level, type LevelStep } from './log.js';
+import { cacheKey, type CachedDecision, type GateCache } from './cache.js';
 
 /** What every level knows about the person when it judges a write. */
 export interface GateContext {
@@ -64,6 +65,8 @@ export interface Spec<F> {
   task: string;
   /** The write as the models see it. */
   describe(fields: F): unknown;
+  /** The write as the decision cache keys it (src/v4/gate/cache.ts); default describe(). */
+  cacheWrite?(fields: F): unknown;
   /** Whether the write is saved when no model could judge it. */
   saveUnjudged: boolean;
 }
@@ -130,6 +133,8 @@ export interface GateDeps {
   jev: Decider | null;
   reviewer: Reviewer | null;
   log: GateLog;
+  /** Same text, same answer: model decisions remembered per account (src/v4/gate/cache.ts). Off without it. */
+  cache?: GateCache | null;
   now?: () => Date;
   /** Also write each decision as a JSON line on stdout (Cloud Logging); default on. */
   stdout?: boolean;
@@ -215,6 +220,20 @@ export class Gate {
       return finish({ ok: true, fields: a.fields, changes: [...code.changes, ...a.changes], judged_by: judged, rationale, reviewed_by: by(level) } as Passed<F>, level, [...(code.rules ?? []), ...broken], degraded);
     };
 
+    // ---- same text, same answer: a model decision on this write and aim, remembered ----
+    const now = this.deps.now?.() ?? new Date();
+    const cache = this.deps.cache && ctx.uid ? this.deps.cache : null;
+    const key = cache ? cacheKey(rb.version, spec.kind, spec.cacheWrite ? spec.cacheWrite(code.fields) : spec.describe(code.fields), ctx.aim) : '';
+    if (cache) {
+      const hit = await cache.get(ctx.uid, key, now).catch(e => { console.error('[gate cache] read failed', (e as Error).message); return null; });
+      if (hit) {
+        steps.push({ level: hit.level, did: 'settled', latency_ms: 0, cost_usd: 0, note: 'the same write was decided before (cache)' });
+        if (hit.kind === 'passed') return settledWith(hit.level, hit.answers, hit.rationale, hit.judged_by, hit.broken);
+        return finish({ ok: false, reply: { ...hit.reply, reviewed_by: by(hit.level) } as Reply }, hit.level, hit.broken);
+      }
+    }
+    const remember = async (d: CachedDecision) => { if (cache) await cache.put(ctx.uid, key, d, now).catch(e => console.error('[gate cache] write failed', (e as Error).message)); };
+
     // ---- 2. JEV ----
     const threshold = ctx.style?.jev_min_confidence ?? rb.settings.jev_min_confidence;
     let jevAnswers: Record<string, Answer> | null = null;
@@ -228,6 +247,7 @@ export class Gate {
         if (spec.jevSettles(d.answers, threshold, ctx)) {
           steps.push({ level: 'jev', did: 'settled', model: d.model, latency_ms: Date.now() - j0, cost_usd: cost });
           const answers = Object.fromEntries(Object.entries(d.answers).map(([k, v]) => [k, v.answer]));
+          await remember({ kind: 'passed', level: 'jev', answers, rationale: jevRationale(qs, d.answers), judged_by: 'jev', broken: [] });
           return settledWith('jev', answers, jevRationale(qs, d.answers), 'jev');
         }
         steps.push({ level: 'jev', did: 'passed_up', model: d.model, latency_ms: Date.now() - j0, cost_usd: cost });
@@ -269,7 +289,10 @@ export class Gate {
       }
       steps.push({ level: tier, did: 'settled', model, latency_ms: lat, cost_usd: cost });
       const broken = out.broken_rules;
-      if (out.decision === 'accept') return settledWith(tier, answers, rationale, tier, broken);
+      if (out.decision === 'accept') {
+        await remember({ kind: 'passed', level: tier, answers, rationale, judged_by: tier, broken });
+        return settledWith(tier, answers, rationale, tier, broken);
+      }
       if (out.decision === 'needs_changes' || out.decision === 'rewrite') {
         const requests: Request[] = out.requests.length ? out.requests.map(clipRequest)
           : out.rewrite.map(w => ({ field: w.field, problem: out.reason || 'AimYear suggests a corrected version.', example: w.value.slice(0, 300) }));
@@ -278,11 +301,15 @@ export class Gate {
           ? `Not saved yet. AimYear suggests: ${out.rewrite.map(w => `${w.field}: "${w.value.slice(0, 200)}"`).join('; ')}. Show it to the person, then send it again.${out.reason ? ` ${out.reason}` : ''}`
           : undefined;
         if (!requests.length) requests.push({ field: '', problem: out.reason || 'The reviewer asks for a change.', example: '' });
-        return finish({ ok: false, reply: needsChanges(requests, speak, suggested, by(tier)) }, tier, broken);
+        const reply = needsChanges(requests, speak, suggested, by(tier));
+        await remember({ kind: 'stopped', level: tier, reply, broken });
+        return finish({ ok: false, reply }, tier, broken);
       }
       // refuse / redirect
       const reason = out.reason.trim() || 'This does not fit AimYear\'s rules.';
-      return finish({ ok: false, reply: refused(reason, { belongs: out.belongs.trim() || undefined, reviewed_by: by(tier) }) }, tier, broken);
+      const reply = refused(reason, { belongs: out.belongs.trim() || undefined, reviewed_by: by(tier) });
+      await remember({ kind: 'stopped', level: tier, reply, broken });
+      return finish({ ok: false, reply }, tier, broken);
     }
 
     // ---- nobody could judge ----

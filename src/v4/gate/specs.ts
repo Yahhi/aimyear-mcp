@@ -40,6 +40,8 @@ export function entrySpec(rules: RuleBook, opts: { tool: string; tracking: Track
     kind: 'entry', tool: opts.tool, saveUnjudged: true,
     task: 'Check one entry of the record (rules entry.*): it must be a fact of work that already happened, and when it is toward the aim it must say what changed. Then judge it: is it toward the aim, is it the hard part, which open step it belongs to.',
     describe: f => ({ what: f.what, at: f.at, minutes: f.minutes, kind: f.minutes === null ? 'move' : 'session', project: f.project, area: f.area }),
+    // A retry carries a new time: the words, the kind and the labels decide the judgement.
+    cacheWrite: f => ({ what: f.what, kind: f.minutes === null ? 'move' : 'session', project: f.project, area: f.area }),
     code(f, ctx) {
       const changes: Change[] = [];
       const what = normWhat(f.what ?? '');

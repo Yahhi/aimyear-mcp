@@ -4,6 +4,7 @@ import { Gate } from '../src/v4/gate/gate.js';
 import type { Answer, Decider, Decision, Questions } from '../src/v4/gate/jev.js';
 import type { ModelAnswer, ModelCall, Reviewer } from '../src/v4/gate/claude.js';
 import { MemoryGateLog } from '../src/v4/gate/log.js';
+import type { GateCache } from '../src/v4/gate/cache.js';
 import { rules } from '../src/v4/rules.js';
 import { V4Service, type ServiceDeps } from '../src/v4/service.js';
 import { EMPTY_TIMER, type V4Store } from '../src/v4/store.js';
@@ -152,13 +153,13 @@ export const AIM: V4Aim = { kind: 'count', title: '15 paying customers for AimYe
 /** 2026-12-09 is a Wednesday. */
 export const NOW = new Date('2026-12-09T15:00:00Z');
 
-export function setup(o: { jev?: Decider | null; reviewer?: Reviewer | null; aim?: V4Aim | null; now?: Date; isPro?: boolean; styles?: Record<string, StyleDoc>; stylesEnabled?: boolean; onEntry?: ServiceDeps['onEntry']; onSettings?: ServiceDeps['onSettings']; onTimer?: ServiceDeps['onTimer'] } = {}) {
+export function setup(o: { cache?: GateCache | null; jev?: Decider | null; reviewer?: Reviewer | null; aim?: V4Aim | null; now?: Date; isPro?: boolean; styles?: Record<string, StyleDoc>; stylesEnabled?: boolean; onEntry?: ServiceDeps['onEntry']; onSettings?: ServiceDeps['onSettings']; onTimer?: ServiceDeps['onTimer'] } = {}) {
   const store = new MemoryV4Store();
   store.aim = o.aim === undefined ? AIM : o.aim;
   store.settings = { timezone: 'Europe/Madrid', tracking: 'time', weekly_target: 4, style: null, updated_at: '' };
   const log = new MemoryGateLog();
   let now = o.now ?? NOW;
-  const gate = new Gate({ rules: rules(), jev: o.jev ?? null, reviewer: o.reviewer ?? null, log, now: () => now, stdout: false });
+  const gate = new Gate({ rules: rules(), jev: o.jev ?? null, reviewer: o.reviewer ?? null, log, cache: o.cache ?? null, now: () => now, stdout: false });
   const styles: StyleSource | null = o.styles ? { get: async id => o.styles![id] ?? null } : null;
   const svc = new V4Service({ store, gate, isPro: async () => !!o.isPro, styles, stylesEnabled: o.stylesEnabled, now: () => now, onEntry: o.onEntry, onSettings: o.onSettings, onTimer: o.onTimer });
   return { store, log, gate, svc, setNow: (d: Date) => { now = d; } };

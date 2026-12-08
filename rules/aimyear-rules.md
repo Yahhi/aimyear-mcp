@@ -1,5 +1,5 @@
 ---
-version: 2026-12-07.2
+version: 2026-12-08.1
 jev_min_confidence: 0.85
 min_session_minutes: 2
 max_entry_minutes: 960
@@ -311,11 +311,15 @@ the same local day and the same minutes as one already on record is a duplicate.
 level: jev
 adjustable: threshold
 ask: boolean
-yes: The entry names what changed: who was contacted or what was made, how many, or what came back (a reply, a number, a result). Examples: "emailed 3 founders from the waitlist about a pilot; 1 replied", "published the pricing post on dev.to", "call with Prisma: they want a pilot price".
-no: The entry names only an activity or a topic, with nothing that says what changed. Examples: "worked on marketing", "did some outreach", "coding", "progress on the app".
+yes: The entry names at least ONE of these, and one is enough: who was contacted, what was made, how many, or what came back (a reply, a number, a result, or that nothing came back yet). Examples: "emailed 3 founders from the waitlist about a pilot; 1 replied", "published the pricing post on dev.to", "call with Prisma: they want a pilot price", "Built the booking page and a price list; what came back: nothing yet, nobody saw it".
+no: The entry names none of the four: only an activity or a topic, with nothing that says who, what was made, how many or what came back. Examples: "worked on marketing", "did some outreach", "coding", "progress on the app".
 
-An entry toward the aim says what changed: who, how many, what came back. "Worked on
-marketing" is refused the way a vague step is. Work that is not toward the aim (paid work,
+An entry toward the aim says what changed. Any ONE of the four is enough: who was contacted,
+what was made, how many, or what came back. An entry that names one is concrete; never ask it
+for the others. "Built the booking page and a price list" names what was made, so it is
+concrete. "Nothing came back yet" (or "nobody saw it yet") is a valid outcome, said honestly:
+it is never a reason to ask again for what came back. "Worked on marketing" names none of the
+four and is refused the way a vague step is. Work that is not toward the aim (paid work,
 family, life) needs only a plain label ("paid job", "took the kids to the pool") and is not
 asked to be concrete.
 

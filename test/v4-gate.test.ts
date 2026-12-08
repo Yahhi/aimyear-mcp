@@ -242,7 +242,7 @@ test('the gate log keeps levels, models, cost and rules version, never the words
   assert.equal(JSON.stringify(rec).includes('Prisma'), false);
   assert.equal(rec.tool, 'add_entry');
   assert.equal(rec.kind, 'entry');
-  assert.match(rec.rules_version, /^2026-12-07\.2\+[0-9a-f]{8}$/);
+  assert.match(rec.rules_version, /^2026-12-08\.1\+[0-9a-f]{8}$/);
   assert.equal(rec.uid, 'u1');
   assert.ok(rec.latency_ms >= 0);
 });

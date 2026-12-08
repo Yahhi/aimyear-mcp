@@ -52,8 +52,9 @@ true, speak in words, moves and days, never minutes or percentages.
 4. **Hard first.** The first step of each stage, and of each day, is on the hard part: asking,
    selling, sending, publishing, applying with what exists now. Preparation only when it
    blocks that step, and only as much as it blocks.
-5. **Honest record, told once.** Record what changed: who, how many, what came back. A move
-   and a session count the same. No nagging, no cheerleading.
+5. **Honest record, told once.** Record what changed: who was contacted, what was made, how
+   many, or what came back; one is enough, and "nothing came back yet" is an honest answer. A
+   move and a session count the same. No nagging, no cheerleading.
 6. **A weekly target, not a streak.** Days a week toward the aim (default 4). A missed day is
    ordinary; lead with "3 of 4 days this week".
 
