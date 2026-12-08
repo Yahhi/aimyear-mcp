@@ -35,7 +35,7 @@ export const V4_ROUTES: Record<string, Entry> = {
   'GET /pro/checkout': { level: 'public', why: 'the web checkout page; opens only with a signed, one-hour link from get_pro_link' },
   'POST /tick': { level: 'admin', why: 'scheduler (Bearer: Google identity token of AIMYEAR_TICK_INVOKER): the problems.dev outbox, due automatic WIP todos, pushes, and weekly review emails where turned on' },
   'POST /tick/:token': { level: 'admin', why: 'the same as POST /tick, for scripts with a static token' },
-  'POST /devices': { level: 'auth', why: 'registers the signed-in person\'s device for pushes; the app\'s Firebase sign-in and Pro only' },
+  'POST /devices': { level: 'auth', why: 'registers the signed-in person\'s device for pushes; the app\'s Firebase sign-in, and Pro or the free first week' },
   'POST /devices/unregister': { level: 'auth', why: 'removes one of the signed-in person\'s devices; the app\'s Firebase sign-in only' },
   'POST /devices/live-activity': { level: 'auth', why: 'the signed-in person\'s iPhone reports its Live Activity tokens; the app\'s Firebase sign-in only' },
   'POST /account/delete': { level: 'auth', why: 'deletes the signed-in person\'s account and data; the app\'s Firebase sign-in only, with {"confirm": true}' },

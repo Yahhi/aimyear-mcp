@@ -431,6 +431,17 @@ Nothing goes public by itself unless the person chose it: work toward the aim (`
 named projects in `public_work` post a WIP todo 10 minutes after the entry, unless cancelled
 (Pro, WIP connected). Hashtags are WIP project hashtags: letters, digits or _.
 
+### settings.onboarding
+level: code
+adjustable: no
+
+The app's onboarding keeps why the person came (`reason`, `version`, `source`) and the
+"before": their own answers about where they are (days toward the aim last week, 0 to 7; when
+the hard part was last done: this_week, this_month, longer or never; the question of their
+reason; how much in control of their week they feel, 1 to 5), and on day 7 `control_after`,
+1 to 5. These are the person's words about themselves: only their types and ranges are checked,
+in code, and no model judges them.
+
 ## Counting days toward the aim
 
 ### count.day_toward_aim

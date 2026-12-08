@@ -157,7 +157,7 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
     blocks: z.array(z.object({ kind: blockKind, from: hhmm, to: hhmm, title })).max(60).nullable().optional(),
   }, a => s.describeDay(a));
 
-  t('get_settings', 'The person\'s settings: timezone, tracking (time, moves or quiet) and weekly target.', {}, () => s.getSettings());
+  t('get_settings', 'The person\'s settings: timezone, tracking (time, moves or quiet), weekly target, and the app\'s onboarding answers; access (pro, free_week or free) and the free first week (free_week: started_at, ends_at, day 1 to 7, ended).', {}, () => s.getSettings());
 
   t('set_settings', 'Change settings (only what is sent). tracking: time (sessions with minutes, plus moves), moves (no timer, no minutes stored) or quiet (the record is kept, but nothing is said in minutes or percentages). weekly_target: days a week toward the aim, 1 to 7.' + REVIEWED, {
     timezone: z.string().max(64).optional().describe('IANA name, e.g. Europe/Madrid'),
@@ -170,6 +170,20 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
       aim_hashtag: z.string().max(41).nullable().optional().describe('the WIP project hashtag for aim work'),
       projects: z.array(z.object({ name: z.string().max(80), hashtag: z.string().max(41).nullable().optional() })).max(10).describe('other projects whose finished work posts the same way (entries name them in project)'),
     }).optional().describe('which finished work goes public on WIP by itself (Pro, WIP connected); replaces the earlier choice'),
+    onboarding: z.object({
+      reason: z.string().optional().describe('wish, ideas, time, streaks or stuck: the reason screen\'s answer'),
+      version: z.number().optional().describe('the onboarding version shown, 1 to 5'),
+      source: z.string().nullable().optional().describe('where the person came from (the install referrer\'s utm_content or utm_campaign), or null'),
+      before: z.object({
+        days_last_week: z.number().optional().describe('"Last week, how many days did you do something toward this?" 0 to 7'),
+        hard_last_done: z.string().optional().describe('"When did you last do the hard part?" this_week, this_month, longer or never'),
+        open_ideas: z.number().optional().describe('reason ideas: ideas open right now'),
+        free_hours_week: z.number().optional().describe('reason time: free hours in a week'),
+        plans_dropped_year: z.number().optional().describe('reason streaks: plans dropped this year'),
+        control: z.number().optional().describe('"How much in control of your week do you feel?" 1 to 5'),
+      }).passthrough().optional().describe('the person\'s own answers before the first week; each is merged in as it is answered'),
+      control_after: z.number().optional().describe('day 7: the control question asked again, 1 to 5'),
+    }).passthrough().optional().describe('the app\'s onboarding (sent by the AimYear app): merged field by field, kept on the account; not judged by a model'),
   }, a => s.setSettings(a));
 
   // ---- the aim and the path (step 2) ----

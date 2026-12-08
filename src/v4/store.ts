@@ -5,6 +5,8 @@
  * Firestore paths alternate collection/document, so "v4/users/{uid}" needs a document between
  * v4 and users: the root is v4/{env}, default v4/main (AIMYEAR_V4_ROOT). Per person:
  *
+ *   {root}/users/{uid}                   the person's own document: onboarding_ai_used, nudge_date,
+ *                                        free_week (src/v4/free-week.ts)
  *   {root}/users/{uid}/settings/main     V4Settings
  *   {root}/users/{uid}/aim/main          V4Aim
  *   {root}/users/{uid}/path/main         Path: tracks, stages and steps in one document, so
@@ -24,6 +26,7 @@
  *   {root}/users/{uid}/reviews/{id}      Verdict: the day's (id = date) and the week's (week-<monday>)
  *   {root}/users/{uid}/shape/week        WeekShape
  *   {root}/users/{uid}/day_shapes/{date} DayShape
+ *   {root}/users/{uid}/gate_cache/main   the gate's recent decisions (src/v4/gate/cache.ts)
  *   {root}/gate_log/{id}                 every gate decision (src/v4/gate/log.ts)
  *   {root}/styles/{id}                   working styles (ours)
  */
@@ -33,6 +36,7 @@ import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type R
 import type { PostRecord, SocialAccount } from '../types.js';
 import type { DevicePatch, V4Device } from './push.js';
 import { openStepsForJudging } from './path.js';
+import type { FreeWeekStart } from './free-week.js';
 
 export const v4Root = (env: NodeJS.ProcessEnv = process.env) => (env.AIMYEAR_V4_ROOT ?? 'v4/main').replace(/^\/+|\/+$/g, '');
 
@@ -91,6 +95,10 @@ export interface V4Store {
    * `limit` were taken, atomically. The count lives on the person's own document.
    */
   takeOnboardingAi(limit: number): Promise<{ taken: boolean; used: number }>;
+  /** The free first week (src/v4/free-week.ts), or null before it started. */
+  getFreeWeek(): Promise<FreeWeekStart | null>;
+  /** Starts the free week unless it started already, atomically: the one on record is answered. */
+  startFreeWeek(w: FreeWeekStart): Promise<{ started: boolean; week: FreeWeekStart }>;
   /** The devices the app registered for pushes (src/v4/push.ts). */
   listDevices(): Promise<V4Device[]>;
   /** Writes only the fields given (a merge): two reports at once must not undo each other. */
@@ -128,6 +136,17 @@ export class FirestoreV4Store implements V4Store {
       if (used >= limit) return { taken: false, used };
       tx.set(ref, { onboarding_ai_used: used + 1 }, { merge: true });
       return { taken: true, used: used + 1 };
+    });
+  }
+
+  async getFreeWeek() { return ((await this.user().get()).get('free_week') as FreeWeekStart | undefined) ?? null; }
+  async startFreeWeek(w: FreeWeekStart) {
+    return this.db.runTransaction(async tx => {
+      const ref = this.user();
+      const cur = (await tx.get(ref)).get('free_week') as FreeWeekStart | undefined;
+      if (cur?.started_at) return { started: false, week: cur };
+      tx.set(ref, { free_week: plain(w) }, { merge: true });
+      return { started: true, week: w };
     });
   }
 

@@ -30,7 +30,49 @@ export interface V4Settings {
   post_to?: Network[];
   /** Finished work that goes to WIP by itself, 10 minutes later unless cancelled (Pro). Default none. */
   public_work?: PublicWork;
+  /** The app's onboarding: why the person came, and the "before" answers (docs/app-first-run.md). */
+  onboarding?: Onboarding;
   updated_at: string;
+}
+
+/** The reason screen's answers: each picks one of the five onboarding versions. */
+export const ONBOARDING_REASONS = ['wish', 'ideas', 'time', 'streaks', 'stuck'] as const;
+export type OnboardingReason = (typeof ONBOARDING_REASONS)[number];
+/** "When did you last do the hard part: send, ask, publish?" */
+export const HARD_LAST_DONE = ['this_week', 'this_month', 'longer', 'never'] as const;
+export type HardLastDone = (typeof HARD_LAST_DONE)[number];
+
+/**
+ * The "before" (docs/app-first-run.md, 2026-12-08): the person's own answers about where they
+ * are, set against the first week on day 7. Every field optional: the app saves each as it is
+ * answered. The per-reason question: ideas open_ideas, time free_hours_week, streaks
+ * plans_dropped_year (stuck answers with dated entries, wish has none).
+ */
+export interface OnboardingBefore {
+  /** "Last week, how many days did you do something toward this?" 0–7. */
+  days_last_week?: number;
+  hard_last_done?: HardLastDone;
+  /** ideas: "How many ideas are open right now?" */
+  open_ideas?: number;
+  /** time: "How many free hours do you think you have in a week?" */
+  free_hours_week?: number;
+  /** streaks: "How many plans did you drop this year?" */
+  plans_dropped_year?: number;
+  /** "How much in control of your week do you feel?" 1–5. */
+  control?: number;
+  answered_at?: string;
+}
+export interface Onboarding {
+  reason?: OnboardingReason;
+  /** 1–5: the onboarding version shown. */
+  version?: number;
+  /** Where the person came from (the install referrer's utm_content or utm_campaign), or null. */
+  source?: string | null;
+  before?: OnboardingBefore;
+  /** The control question asked again on day 7, 1–5. */
+  control_after?: number;
+  control_after_at?: string;
+  updated_at?: string;
 }
 
 /** v4/.../users/{uid}/aim/main: the one aim (set_aim). */

@@ -201,7 +201,7 @@ test('settings: checked by code; an unknown timezone or a target out of range ne
   assert.equal((await svc.setSettings({ weekly_target: 2.5 })).result, 'needs_changes');
   const ok = await svc.setSettings({ weekly_target: 5, tracking: 'quiet', timezone: 'America/Sao_Paulo' }) as any;
   assert.equal(ok.result, 'done');
-  assert.deepEqual(ok.settings, { timezone: 'America/Sao_Paulo', tracking: 'quiet', weekly_target: 5, weekly_review_email: true, post_to: null, public_work: { aim: false, aim_hashtag: null, projects: [] } });
+  assert.deepEqual(ok.settings, { timezone: 'America/Sao_Paulo', tracking: 'quiet', weekly_target: 5, weekly_review_email: true, post_to: null, public_work: { aim: false, aim_hashtag: null, projects: [] }, onboarding: null });
   assert.equal((await svc.setSettings({ public_work: { aim: true, aim_hashtag: 'has space', projects: [] } })).result, 'needs_changes');
   const pub = await svc.setSettings({ public_work: { aim: true, aim_hashtag: '#aimyear', projects: [{ name: ' Worklore ', hashtag: 'worklore' }] } }) as any;
   assert.deepEqual(pub.settings.public_work, { aim: true, aim_hashtag: 'aimyear', projects: [{ name: 'Worklore', hashtag: 'worklore' }] });

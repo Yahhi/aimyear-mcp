@@ -6,7 +6,7 @@
 import { localDate } from '../../dates.js';
 import { needsChanges, refused, type Change } from '../envelope.js';
 import type { RuleBook } from '../rules.js';
-import { WEEKDAYS, type Area, type DayLevel, type Entry, type ShapeBlock, type Tracking, type Weekday, type Network, type PublicWork } from '../types.js';
+import { WEEKDAYS, ONBOARDING_REASONS, HARD_LAST_DONE, type Onboarding, type OnboardingBefore, type OnboardingReason, type HardLastDone, type Area, type DayLevel, type Entry, type ShapeBlock, type Tracking, type Weekday, type Network, type PublicWork } from '../types.js';
 import { askFrom, sure, type Spec } from './gate.js';
 import type { Questions } from './jev.js';
 
@@ -197,7 +197,56 @@ export function shapeSpec(rules: RuleBook, opts: { tool: string }): Spec<ShapeDr
 
 // ---------- settings ----------
 
-export interface SettingsDraft { timezone?: string; tracking?: Tracking; weekly_target?: number; weekly_review_email?: boolean; post_to?: Network[]; public_work?: PublicWork }
+export interface SettingsDraft { timezone?: string; tracking?: Tracking; weekly_target?: number; weekly_review_email?: boolean; post_to?: Network[]; public_work?: PublicWork; onboarding?: Onboarding }
+
+const isInt = (x: unknown, min: number, max: number) => typeof x === 'number' && Number.isInteger(x) && x >= min && x <= max;
+
+/**
+ * Rule settings.onboarding: the person's own answers about themselves, checked for their types
+ * in code only (never sent to a model). Answers a request for the first wrong field, or the
+ * cleaned value.
+ */
+export function checkOnboarding(o: unknown): { ok: true; value: Onboarding } | { ok: false; field: string; problem: string; example: string } {
+  const bad = (field: string, problem: string, example: string) => ({ ok: false as const, field: `onboarding.${field}`, problem, example });
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return bad('', 'onboarding is an object.', '{"reason": "ideas", "version": 2, "source": null, "before": {"days_last_week": 1}}');
+  const a = o as Record<string, unknown>;
+  const known = ['reason', 'version', 'source', 'before', 'control_after'];
+  const extra = Object.keys(a).find(k => !known.includes(k));
+  if (extra) return bad(extra, `Not an onboarding field; send ${known.join(', ')}.`, 'reason');
+  const v: Onboarding = {};
+  if (a.reason !== undefined) {
+    if (!ONBOARDING_REASONS.includes(a.reason as OnboardingReason)) return bad('reason', `One of ${ONBOARDING_REASONS.join(', ')}.`, 'ideas');
+    v.reason = a.reason as OnboardingReason;
+  }
+  if (a.version !== undefined) {
+    if (!isInt(a.version, 1, 5)) return bad('version', 'The onboarding version, a whole number 1 to 5.', '2');
+    v.version = a.version as number;
+  }
+  if (a.source !== undefined) {
+    if (a.source !== null && (typeof a.source !== 'string' || a.source.length > 120)) return bad('source', 'Where the person came from, up to 120 characters, or null.', 'reel-missed-tuesday');
+    v.source = a.source === null || !(a.source as string).trim() ? null : (a.source as string).trim();
+  }
+  if (a.control_after !== undefined) {
+    if (!isInt(a.control_after, 1, 5)) return bad('control_after', 'How much in control of the week the person feels now, a whole number 1 to 5.', '3');
+    v.control_after = a.control_after as number;
+  }
+  if (a.before !== undefined) {
+    const b = a.before as Record<string, unknown>;
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return bad('before', 'before is an object of the answers.', '{"days_last_week": 1, "hard_last_done": "longer", "control": 2}');
+    const fields = ['days_last_week', 'hard_last_done', 'open_ideas', 'free_hours_week', 'plans_dropped_year', 'control'];
+    const x = Object.keys(b).find(k => !fields.includes(k));
+    if (x) return bad(`before.${x}`, `Not a "before" answer; send ${fields.join(', ')}.`, 'days_last_week');
+    const before: OnboardingBefore = {};
+    if (b.days_last_week !== undefined) { if (!isInt(b.days_last_week, 0, 7)) return bad('before.days_last_week', 'Days last week with something toward the aim, a whole number 0 to 7.', '2'); before.days_last_week = b.days_last_week as number; }
+    if (b.hard_last_done !== undefined) { if (!HARD_LAST_DONE.includes(b.hard_last_done as HardLastDone)) return bad('before.hard_last_done', `When the hard part was last done: one of ${HARD_LAST_DONE.join(', ')}.`, 'this_month'); before.hard_last_done = b.hard_last_done as HardLastDone; }
+    if (b.open_ideas !== undefined) { if (!isInt(b.open_ideas, 0, 1000)) return bad('before.open_ideas', 'Ideas open right now, a whole number 0 to 1000.', '12'); before.open_ideas = b.open_ideas as number; }
+    if (b.free_hours_week !== undefined) { if (typeof b.free_hours_week !== 'number' || !Number.isFinite(b.free_hours_week) || b.free_hours_week < 0 || b.free_hours_week > 168) return bad('before.free_hours_week', 'Free hours in a week, a number 0 to 168.', '6'); before.free_hours_week = b.free_hours_week as number; }
+    if (b.plans_dropped_year !== undefined) { if (!isInt(b.plans_dropped_year, 0, 1000)) return bad('before.plans_dropped_year', 'Plans dropped this year, a whole number 0 to 1000.', '3'); before.plans_dropped_year = b.plans_dropped_year as number; }
+    if (b.control !== undefined) { if (!isInt(b.control, 1, 5)) return bad('before.control', 'How much in control of the week the person feels, a whole number 1 to 5.', '2'); before.control = b.control as number; }
+    v.before = before;
+  }
+  return { ok: true, value: v };
+}
 
 export function settingsSpec(rules: RuleBook): Spec<SettingsDraft> {
   const s = rules.settings;
@@ -226,17 +275,11 @@ export function settingsSpec(rules: RuleBook): Spec<SettingsDraft> {
         }
         f = { ...f, public_work: { aim: !!pw.aim, aim_hashtag: pw.aim_hashtag ? pw.aim_hashtag.replace(/^#/, '') : null, projects: pw.projects.map(p => ({ name: p.name.trim(), hashtag: p.hashtag ? p.hashtag.replace(/^#/, '') : null })) } };
       }
-      if (f.public_work !== undefined) {
-        const pw = f.public_work;
-        const tag = /^[A-Za-z0-9_]{1,40}$/;
-        const bad = (field: string, problem: string, example: string) => ({ ok: false as const, rules: ['settings.public_work'], reply: needsChanges([{ field, problem, example }]) });
-        if (pw.projects.length > 10) return bad('public_work.projects', 'At most 10 public projects.', '');
-        if (pw.aim_hashtag && !tag.test(pw.aim_hashtag.replace(/^#/, ''))) return bad('public_work.aim_hashtag', 'A WIP hashtag is letters, digits or _, without spaces.', 'aimyear');
-        for (const [i, p] of pw.projects.entries()) {
-          if (!p.name?.trim()) return bad(`public_work.projects[${i}].name`, 'Name the project as entries name it.', 'AimYear');
-          if (p.hashtag && !tag.test(p.hashtag.replace(/^#/, ''))) return bad(`public_work.projects[${i}].hashtag`, 'A WIP hashtag is letters, digits or _, without spaces.', 'aimyear');
-        }
-        f = { ...f, public_work: { aim: !!pw.aim, aim_hashtag: pw.aim_hashtag ? pw.aim_hashtag.replace(/^#/, '') : null, projects: pw.projects.map(p => ({ name: p.name.trim(), hashtag: p.hashtag ? p.hashtag.replace(/^#/, '') : null })) } };
+      if (f.onboarding !== undefined) {
+        rules.rule('settings.onboarding');
+        const o = checkOnboarding(f.onboarding);
+        if (!o.ok) return { ok: false, rules: ['settings.onboarding'], reply: needsChanges([{ field: o.field, problem: o.problem, example: o.example }]) };
+        f = { ...f, onboarding: o.value };
       }
       return { ok: true, fields: f, changes: [] };
     },

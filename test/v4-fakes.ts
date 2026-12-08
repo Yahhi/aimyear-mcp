@@ -12,6 +12,7 @@ import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type R
 import type { PostRecord, SocialAccount } from '../src/types.js';
 import { openStepsForJudging } from '../src/v4/path.js';
 import type { StyleDoc, StyleSource } from '../src/v4/styles.js';
+import type { FreeWeekStart } from '../src/v4/free-week.js';
 
 export class MemoryV4Store implements V4Store {
   readonly uid = 'u1';
@@ -34,6 +35,13 @@ export class MemoryV4Store implements V4Store {
   onboardingAiUsed = 0;
   devices = new Map<string, V4Device>();
   nudgeDate: string | null = null;
+  freeWeek: FreeWeekStart | null = null;
+  async getFreeWeek() { return structuredClone(this.freeWeek); }
+  async startFreeWeek(w: FreeWeekStart) {
+    if (this.freeWeek) return { started: false, week: structuredClone(this.freeWeek) };
+    this.freeWeek = structuredClone(w);
+    return { started: true, week: w };
+  }
   async listDevices() { return [...this.devices.values()].map(d => structuredClone(d)); }
   async saveDevice(d: DevicePatch) { this.devices.set(d.id, { ...(this.devices.get(d.id) ?? {}), ...structuredClone(d) } as V4Device); }
   async deleteDevice(id: string) { this.devices.delete(id); }

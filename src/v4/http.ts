@@ -171,6 +171,8 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
   const pushDeps = () => push ?? productionPush();
   const accounts = () => accountBackend ?? firestoreAccountBackend();
   const proCheck = () => pro ?? v4Pro();
+  /** Real Pro, else the free first week (src/v4/free-week.ts): what the routes and /tick count as Pro. */
+  const proOrFreeWeek = async (uid: string) => (await proCheck().isPro(uid).catch(() => false)) || svcFor(uid).freeWeekActive();
   const emailFor = emailOf ?? (async (uid: string) => (await accounts().authUser(uid))?.email ?? null);
   const accountFor = (uid: string, clientId: string | undefined) => new V4Account(uid, clientId, { backend: accounts(), isPro: u => proCheck().isPro(u), checkout, checkoutBase: baseUrl });
   problems.knowTools(V4_TOOL_NAMES);
@@ -181,7 +183,8 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
   const svcFor = (uid: string) => (services ??= productionServices())(uid);
   let realWeekly: WeeklyDeps | null = null;
   const weeklyDeps = weekly ?? (() => (realWeekly ??= {
-    serviceFor: svcFor, pending: postingDeps().pending, isPro: u => proCheck().isPro(u), emailOf: emailFor,
+    // Pro or the free first week (src/v4/free-week.ts), like every other Pro check.
+    serviceFor: svcFor, pending: postingDeps().pending, isPro: proOrFreeWeek, emailOf: emailFor,
     sender: sesSender(), baseUrl, key: unsubKey, from: process.env.AIMYEAR_REVIEW_FROM?.trim() || DEFAULT_FROM,
   }));
   const onProChange = afterProChange ?? (async (uid: string) => { const svc = svcFor(uid); await armSchedules(svc, postingDeps().pending, await svc.settings(), new Date()); });
@@ -345,14 +348,14 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
   };
   const tokenOf = (b: unknown) => { const t = (b as { token?: unknown } | undefined)?.token; return typeof t === 'string' && t.length >= 8 && t.length <= 4096 ? t : null; };
   const optToken = (v: unknown) => v === undefined ? undefined : v === null || v === '' ? null : typeof v === 'string' && v.length <= 4096 ? v : undefined;
-  // POST /devices { token, platform: ios|android|macos, live_start_token? }: Pro only (402 pro_required).
+  // POST /devices { token, platform: ios|android|macos, live_start_token? }: Pro or the free week (402 pro_required).
   app.post('/devices', signed(async (req, res, uid, via) => {
     res.set('Cache-Control', 'no-store');
     if (appOnly(res, via)) return;
     const b = (req.body ?? {}) as { platform?: unknown; live_start_token?: unknown };
     const token = tokenOf(b);
     if (!token || !PLATFORMS.includes(b.platform as Platform)) { res.status(400).json({ error: 'Send { "token": "<FCM token>", "platform": "ios" | "android" | "macos", "live_start_token"?: "..." }.', code: 'bad_request', speak: 'The device could not be registered.' }); return; }
-    if (!(await proCheck().isPro(uid).catch(() => false))) { res.status(402).json({ error: 'Notifications are part of AimYear Pro.', code: 'pro_required', speak: 'Notifications are part of AimYear Pro.' }); return; }
+    if (!(await proOrFreeWeek(uid))) { res.status(402).json({ error: 'Notifications are part of AimYear Pro.', code: 'pro_required', speak: 'Notifications are part of AimYear Pro.' }); return; }
     res.json(await registerDevice(svcFor(uid), pushDeps(), { token, platform: b.platform as Platform, live_start_token: optToken(b.live_start_token) }));
   }));
   // POST /devices/unregister { token }: on sign-out or when notifications are turned off.
@@ -400,7 +403,9 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     }
     dropUnservedVersionHeader(req);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    const base = signedIn ? svcFor(signedIn.uid) : null;
+    const own = signedIn ? svcFor(signedIn.uid) : null;
+    // The app's own sign-in: its first saved aim starts the free week (src/v4/free-week.ts).
+    const base = own && signedIn?.via === 'firebase' ? own.withApp() : own;
     const svc = base && inOnboarding(req, signedIn?.via) ? base.withOnboarding(onboardingQuota) : base;
     const server = buildV4Server(svc, signedIn?.client ?? '', signedIn ? accountFor(signedIn.uid, signedIn.clientId) : null, svc ? new V4Posting(svc, postingDeps()) : null);
     instrument(transport, req.body, ctx);

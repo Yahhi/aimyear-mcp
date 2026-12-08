@@ -14,12 +14,13 @@ import { weekFacts, weekSentence } from './days.js';
 import { reasoned, type ProCheck, type ReasonedResult } from './pro-line.js';
 import { resolveStyle, type StyleSource } from './styles.js';
 import type { V4Store } from './store.js';
-import { isOpen, WEEKDAYS, type Area, type DayLevel, type DayShape, type Entry, type Path, type Progress, type ShapeBlock, type Stage, type Status, type Step, type Tracking, type V4Aim, type V4Settings, type VaultItem, type VaultKind, type IdeaStatus, type Verdict, type Weekday } from './types.js';
+import { isOpen, WEEKDAYS, type Area, type DayLevel, type DayShape, type Entry, type Path, type Progress, type ShapeBlock, type Stage, type Status, type Step, type Tracking, type V4Aim, type V4Settings, type VaultItem, type VaultKind, type IdeaStatus, type Verdict, type Weekday, type Onboarding } from './types.js';
 import { factsSentence, judge, periodFacts, periodRange, type Facts, type Label, type Period } from './review.js';
 
 /** Period all reads entries from here: older than any AimYear record. */
 const RECORD_START = '2000-01-01';
 import { V4Plans } from './plan.js';
+import { freeWeekRuns, freeWeekStart, freeWeekView, type Access, type FreeWeekStart, type FreeWeekView } from './free-week.js';
 import { aboutPerson, currentStageIds, itemViews, matches, needsPlacing, nowFitText, quote, type ItemView } from './vault.js';
 
 export interface ServiceDeps {
@@ -32,6 +33,11 @@ export interface ServiceDeps {
    * to this many per account (docs/pricing.md, "Onboarding has its own AI allowance").
    */
   onboardingAi?: number;
+  /**
+   * The call comes from the AimYear app (its Firebase sign-in), not an agent's token: the first
+   * aim saved this way starts the free week (src/v4/free-week.ts).
+   */
+  viaApp?: boolean;
   styles?: StyleSource | null;
   stylesEnabled?: boolean;
   now?: () => Date;
@@ -46,7 +52,7 @@ export interface ServiceDeps {
 
 /** Settings as tools show them (the style stays out: not exposed to the person's AI). */
 export function settingsView(s: V4Settings) {
-  return { timezone: s.timezone, tracking: s.tracking, weekly_target: s.weekly_target, weekly_review_email: s.weekly_review_email ?? true, post_to: s.post_to ?? null, public_work: s.public_work ?? { aim: false, aim_hashtag: null, projects: [] } };
+  return { timezone: s.timezone, tracking: s.tracking, weekly_target: s.weekly_target, weekly_review_email: s.weekly_review_email ?? true, post_to: s.post_to ?? null, public_work: s.public_work ?? { aim: false, aim_hashtag: null, projects: [] }, onboarding: s.onboarding ?? null };
 }
 const publicWords = (s: V4Settings) => {
   const pw = s.public_work;
@@ -86,13 +92,39 @@ export class V4Service {
 
   /** The same service for a call made in the app's onboarding: reasoned answers up to `limit` without Pro. */
   withOnboarding(limit: number): V4Service { return new V4Service({ ...this.deps, onboardingAi: limit }); }
+  /** The same service for a call made with the app's own Firebase sign-in. */
+  withApp(): V4Service { return new V4Service({ ...this.deps, viaApp: true }); }
+
+  /** The free week on record (one small document; a failed read counts as none). */
+  private freeWeek() { return this.store.getFreeWeek().catch(e => { console.error('[free_week] read failed', (e as Error).message); return null; }); }
 
   /**
-   * May this call get a reasoned answer: Pro, or else one from the onboarding allowance. Pro
-   * never touches the allowance. A failing check counts as no (fails closed).
+   * Who the account is to the Pro checks: real Pro first (RevenueCat, the v4 mirror,
+   * AIMYEAR_PRO_UIDS), then the free first week, else free. A failing check counts as no.
+   */
+  async access(week?: FreeWeekStart | null): Promise<Access> {
+    if (await this.deps.isPro(this.store.uid).catch(() => false)) return 'pro';
+    return freeWeekRuns(week === undefined ? await this.freeWeek() : week, this.now()) ? 'free_week' : 'free';
+  }
+
+  /** Whether the free first week runs now (src/v4/free-week.ts). */
+  async freeWeekActive() { return freeWeekRuns(await this.freeWeek(), this.now()); }
+
+  /** Pro wherever the server checks Pro: real Pro, or the free first week (docs/pricing.md). */
+  hasPro: ProCheck = async uid => (uid === this.store.uid ? (await this.access()) !== 'free' : this.deps.isPro(uid).catch(() => false));
+
+  /** Where the account stands in its free week, for get_brief and get_settings. */
+  private async freeWeekInfo() {
+    const w = await this.freeWeek();
+    return { access: await this.access(w), free_week: w ? freeWeekView(w, this.now()) : null };
+  }
+
+  /**
+   * May this call get a reasoned answer: Pro (or the free week), or else one from the
+   * onboarding allowance. Pro never touches the allowance. A failing check counts as no.
    */
   private mayReason: ProCheck = async uid => {
-    if (await this.deps.isPro(uid).catch(() => false)) return true;
+    if (await this.hasPro(uid)) return true;
     const limit = this.deps.onboardingAi ?? 0;
     if (limit <= 0) return false;
     return (await this.store.takeOnboardingAi(limit).catch(e => { console.error('[onboarding_ai] count failed', (e as Error).message); return { taken: false }; })).taken;
@@ -100,7 +132,7 @@ export class V4Service {
 
   /** What the step-5 modules (plans, posting) share with the service: the store, the gate, the clock, the gate context. */
   kit() {
-    return { store: this.store, gate: this.gate, now: this.now, isPro: this.deps.isPro, context: () => this.context(), settings: () => this.settings(), week: (s: V4Settings, today: string) => this.weekLine(s, today) };
+    return { store: this.store, gate: this.gate, now: this.now, isPro: this.hasPro, context: () => this.context(), settings: () => this.settings(), week: (s: V4Settings, today: string) => this.weekLine(s, today) };
   }
 
   async settings(): Promise<V4Settings> {
@@ -333,14 +365,18 @@ export class V4Service {
 
   async getSettings(): Promise<Reply> {
     const s = await this.settings();
-    return done(`Timezone ${s.timezone}, tracking ${s.tracking}, weekly target ${s.weekly_target} days.${publicWords(s)}`, { settings: settingsView(s) });
+    const fw = await this.freeWeekInfo();
+    return done(`Timezone ${s.timezone}, tracking ${s.tracking}, weekly target ${s.weekly_target} days.${publicWords(s)}${freeWeekWords(fw.access, fw.free_week)}`, { settings: settingsView(s), ...fw });
   }
 
   async setSettings(a: SettingsDraft): Promise<Reply> {
     const ctx = await this.context();
     const r = await this.gate.review(settingsSpec(this.rules), a, ctx);
     if (!r.ok) return r.reply;
-    const next: V4Settings = { ...ctx.settings, ...Object.fromEntries(Object.entries(r.fields).filter(([, v]) => v !== undefined)), updated_at: this.now().toISOString() };
+    const nowIso = this.now().toISOString();
+    const next: V4Settings = { ...ctx.settings, ...Object.fromEntries(Object.entries(r.fields).filter(([, v]) => v !== undefined)), updated_at: nowIso };
+    // The onboarding's answers merge field by field: the app saves each as it is answered.
+    if (r.fields.onboarding) next.onboarding = mergeOnboarding(ctx.settings.onboarding, r.fields.onboarding, nowIso);
     await this.store.saveSettings(next);
     await this.deps.onSettings?.(next, this).catch(e => console.error('[set_settings] after-save failed', (e as Error).message));
     return saved(`Saved: timezone ${next.timezone}, tracking ${next.tracking}, weekly target ${next.weekly_target} days.${publicWords(next)}`, r.changes, { settings: settingsView(next) }, r.reviewed_by);
@@ -366,9 +402,15 @@ export class V4Service {
       set_at: old?.set_at ?? nowIso, updated_at: nowIso,
     };
     await this.store.saveAim(aim);
+    // The free first week starts with the first aim the app saves, once (src/v4/free-week.ts).
+    let freeWeek: FreeWeekStart | null = null;
+    if (this.deps.viaApp) {
+      const fw = await this.store.startFreeWeek(freeWeekStart(this.now(), ctx.settings.timezone)).catch(e => { console.error('[free_week] start failed', (e as Error).message); return null; });
+      if (fw?.started) freeWeek = fw.week;
+    }
     const unjudged = r.judged_by === 'none' ? ' AimYear could not check it with a model right now; the code checks passed.' : '';
     const next = (await this.store.getPath()).stages.length ? '' : ' Next: the path, the stages toward it (set_path), the first one achievable.';
-    return saved(`${old ? 'Aim updated' : 'Aim saved'}: ${aimSentence(aim, ctx.today, ctx.settings.tracking !== 'time')}${unjudged}${next}`, r.changes, { aim, pace: aimPace(aim, ctx.today) }, r.reviewed_by);
+    return saved(`${old ? 'Aim updated' : 'Aim saved'}: ${aimSentence(aim, ctx.today, ctx.settings.tracking !== 'time')}${unjudged}${next}`, r.changes, { aim, pace: aimPace(aim, ctx.today), ...(freeWeek ? { free_week: freeWeekView(freeWeek, this.now()) } : {}) }, r.reviewed_by);
   }
 
   async getPath(): Promise<Reply> {
@@ -830,6 +872,7 @@ export class V4Service {
     const usual = (weekShape?.blocks ?? []).filter(b => b.days.includes(weekday)).map(({ days: _d, ...b }) => b);
     const running = timer.running.map(r => ({ ...r, ...(quiet ? {} : { minutes_so_far: Math.max(0, Math.round((now.getTime() - Date.parse(r.started_at)) / 60_000)) }) }));
     const verdict = await this.verdict(s, today, false);
+    const fw = await this.freeWeekInfo();
     const plan = await new V4Plans(this).dayView(today);
     const routinesOpen = plan.routines.filter(r => !r.done);
     const aimToday = todayEntries.filter(e => e.toward_aim).length;
@@ -860,9 +903,30 @@ export class V4Service {
       verdict: verdict.available && verdict.value ? { label: verdict.value.label, words: verdict.value.words, reasons: verdict.value.reasons, track: verdict.value.track, date: verdict.value.date } : null,
       push_first: verdict.available && verdict.value ? verdict.value.push_first : null,
       ...(verdict.available ? {} : { pro_required: ['verdict', 'push_first'] }),
+      // Where the account stands (docs/pricing.md): pro, free_week or free, and the free week's days.
+      ...fw,
       ...(quiet ? { quiet_numbers: true } : {}),
     });
   }
+}
+
+/** One sentence about the free week, for get_settings. */
+function freeWeekWords(access: Access, w: FreeWeekView | null) {
+  if (access === 'pro') return ' AimYear Pro.';
+  if (!w) return '';
+  return w.ended ? ' The free first week has ended.' : ` Day ${w.day} of 7 of the free first week, with everything Pro has.`;
+}
+
+/** The onboarding's answers, field by field over what is stored; answered_at marks when each part came. */
+export function mergeOnboarding(old: Onboarding | undefined, patch: Onboarding, nowIso: string): Onboarding {
+  const out: Onboarding = { ...(old ?? {}) };
+  if (patch.reason !== undefined) out.reason = patch.reason;
+  if (patch.version !== undefined) out.version = patch.version;
+  if (patch.source !== undefined) out.source = patch.source;
+  if (patch.before) out.before = { ...(old?.before ?? {}), ...Object.fromEntries(Object.entries(patch.before).filter(([, v]) => v !== undefined)), answered_at: nowIso };
+  if (patch.control_after !== undefined) { out.control_after = patch.control_after; out.control_after_at = nowIso; }
+  out.updated_at = nowIso;
+  return out;
 }
 
 function countKinds(blocks: { kind: string }[]) {
