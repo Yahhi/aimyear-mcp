@@ -6,7 +6,7 @@
  * v4 and users: the root is v4/{env}, default v4/main (AIMYEAR_V4_ROOT). Per person:
  *
  *   {root}/users/{uid}                   the person's own document: onboarding_ai_used, nudge_date,
- *                                        free_week (src/v4/free-week.ts)
+ *                                        free_week (src/v4/free-week.ts), late_verdict_at
  *   {root}/users/{uid}/settings/main     V4Settings
  *   {root}/users/{uid}/aim/main          V4Aim
  *   {root}/users/{uid}/path/main         Path: tracks, stages and steps in one document, so
@@ -99,6 +99,8 @@ export interface V4Store {
   getFreeWeek(): Promise<FreeWeekStart | null>;
   /** Starts the free week unless it started already, atomically: the one on record is answered. */
   startFreeWeek(w: FreeWeekStart): Promise<{ started: boolean; week: FreeWeekStart }>;
+  /** The one free first-week verdict after the week (service.ts firstWeekReview): true, and marked, the first time only. Atomic. */
+  takeLateVerdict(at: string): Promise<boolean>;
   /** The devices the app registered for pushes (src/v4/push.ts). */
   listDevices(): Promise<V4Device[]>;
   /** Writes only the fields given (a merge): two reports at once must not undo each other. */
@@ -147,6 +149,15 @@ export class FirestoreV4Store implements V4Store {
       if (cur?.started_at) return { started: false, week: cur };
       tx.set(ref, { free_week: plain(w) }, { merge: true });
       return { started: true, week: w };
+    });
+  }
+
+  async takeLateVerdict(at: string) {
+    return this.db.runTransaction(async tx => {
+      const ref = this.user();
+      if ((await tx.get(ref)).get('late_verdict_at')) return false;
+      tx.set(ref, { late_verdict_at: at }, { merge: true });
+      return true;
     });
   }
 

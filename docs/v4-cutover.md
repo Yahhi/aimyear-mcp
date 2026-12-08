@@ -72,9 +72,10 @@ at the same time. Options for Valentina:
 7. Migration: `npx tsx scripts/v4-migrate.ts --uid <uid>` (dry run, counts), then `--apply`
    per person. Valentina's v4 account already has an aim and path: hers needs `--force` (it
    replaces the v4 path and settings with the old ones) or no migration at all.
-   A migrated aim does not start the free first week (0.18.0, `src/v4/free-week.ts`): only an
-   aim saved with the app's own sign-in does. People who already pay keep Pro as before; a
-   migrated person without Pro gets the free week only if the app saves an aim for them.
+   A migrated aim keeps its first date (`set_at` = the old goal's `createdAt`), and the free
+   first week counts from it (0.18.1, `src/v4/free-week.ts`): for most migrated people it is
+   already over. People who already pay keep Pro as before. A migrated person without Pro
+   still gets the first-week verdict once (`get_review {period: "first_week"}`).
 8. Update the `/aim` skill everywhere it is installed (`skills/aim` in this repo becomes
    `skills/aim-v4`; the AimYear plugin for Claude Code, the ChatGPT plugin, Codex) and the
    landing page's tool list.

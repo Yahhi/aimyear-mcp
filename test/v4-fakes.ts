@@ -36,6 +36,8 @@ export class MemoryV4Store implements V4Store {
   devices = new Map<string, V4Device>();
   nudgeDate: string | null = null;
   freeWeek: FreeWeekStart | null = null;
+  lateVerdictAt: string | null = null;
+  async takeLateVerdict(at: string) { if (this.lateVerdictAt) return false; this.lateVerdictAt = at; return true; }
   async getFreeWeek() { return structuredClone(this.freeWeek); }
   async startFreeWeek(w: FreeWeekStart) {
     if (this.freeWeek) return { started: false, week: structuredClone(this.freeWeek) };

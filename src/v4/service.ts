@@ -33,11 +33,6 @@ export interface ServiceDeps {
    * to this many per account (docs/pricing.md, "Onboarding has its own AI allowance").
    */
   onboardingAi?: number;
-  /**
-   * The call comes from the AimYear app (its Firebase sign-in), not an agent's token: the first
-   * aim saved this way starts the free week (src/v4/free-week.ts).
-   */
-  viaApp?: boolean;
   styles?: StyleSource | null;
   stylesEnabled?: boolean;
   now?: () => Date;
@@ -92,11 +87,20 @@ export class V4Service {
 
   /** The same service for a call made in the app's onboarding: reasoned answers up to `limit` without Pro. */
   withOnboarding(limit: number): V4Service { return new V4Service({ ...this.deps, onboardingAi: limit }); }
-  /** The same service for a call made with the app's own Firebase sign-in. */
-  withApp(): V4Service { return new V4Service({ ...this.deps, viaApp: true }); }
-
-  /** The free week on record (one small document; a failed read counts as none). */
-  private freeWeek() { return this.store.getFreeWeek().catch(e => { console.error('[free_week] read failed', (e as Error).message); return null; }); }
+  /**
+   * The free week: the one on record, else (an aim saved before 0.18.0) counted from the day the
+   * aim was first saved, read only, never written here. A failed read counts as none.
+   */
+  private async freeWeek(): Promise<FreeWeekStart | null> {
+    try {
+      const w = await this.store.getFreeWeek();
+      if (w) return w;
+      const aim = await this.store.getAim();
+      const at = aim?.set_at ?? aim?.updated_at;
+      if (!at || !Number.isFinite(Date.parse(at))) return null;
+      return freeWeekStart(new Date(at), (await this.settings()).timezone);
+    } catch (e) { console.error('[free_week] read failed', (e as Error).message); return null; }
+  }
 
   /**
    * Who the account is to the Pro checks: real Pro first (RevenueCat, the v4 mirror,
@@ -402,12 +406,11 @@ export class V4Service {
       set_at: old?.set_at ?? nowIso, updated_at: nowIso,
     };
     await this.store.saveAim(aim);
-    // The free first week starts with the first aim the app saves, once (src/v4/free-week.ts).
+    // The free first week runs 7 days from the day the aim was first saved, whoever saved it, and
+    // is stored once (src/v4/free-week.ts): an aim from before 0.18.0 keeps its own first date.
     let freeWeek: FreeWeekStart | null = null;
-    if (this.deps.viaApp) {
-      const fw = await this.store.startFreeWeek(freeWeekStart(this.now(), ctx.settings.timezone)).catch(e => { console.error('[free_week] start failed', (e as Error).message); return null; });
-      if (fw?.started) freeWeek = fw.week;
-    }
+    const fw = await this.store.startFreeWeek(freeWeekStart(new Date(aim.set_at!), ctx.settings.timezone)).catch(e => { console.error('[free_week] start failed', (e as Error).message); return null; });
+    if (fw?.started) freeWeek = fw.week;
     const unjudged = r.judged_by === 'none' ? ' AimYear could not check it with a model right now; the code checks passed.' : '';
     const next = (await this.store.getPath()).stages.length ? '' : ' Next: the path, the stages toward it (set_path), the first one achievable.';
     return saved(`${old ? 'Aim updated' : 'Aim saved'}: ${aimSentence(aim, ctx.today, ctx.settings.tracking !== 'time')}${unjudged}${next}`, r.changes, { aim, pace: aimPace(aim, ctx.today), ...(freeWeek ? { free_week: freeWeekView(freeWeek, this.now()) } : {}) }, r.reviewed_by);
@@ -768,8 +771,8 @@ export class V4Service {
    * from the strongest model, checked against the candidates. Once a day: get_brief reuses the
    * day's stored verdict; get_review (fresh) makes a new one.
    */
-  private async verdict(s: V4Settings, today: string, fresh: boolean, whole?: Facts, first?: FirstWeek): Promise<ReasonedResult<Verdict | null>> {
-    return reasoned(this.mayReason, this.store.uid, 'verdict', async () => {
+  private async verdict(s: V4Settings, today: string, fresh: boolean, whole?: Facts, first?: FirstWeek, allow: ProCheck = this.mayReason): Promise<ReasonedResult<Verdict | null>> {
+    return reasoned(allow, this.store.uid, 'verdict', async () => {
       const aim = await this.store.getAim();
       if (!aim) return null;
       const weeks = this.rules.settings.not_working_weeks;
@@ -827,8 +830,8 @@ export class V4Service {
 
   /**
    * Day 7 (get_review period first_week, rule verdict.first_week): the 7 days from day 1 of the
-   * free week (for an account whose aim came from an agent, from the day the aim was set) next
-   * to the onboarding's "before", then the verdict (Pro, the free week included).
+   * free week (the day the aim was first saved) next to the onboarding's "before", then the
+   * verdict (Pro, the free week included; after the week, once without Pro).
    */
   private async firstWeekReview(s: V4Settings, today: string): Promise<Reply> {
     const aim = await this.store.getAim();
@@ -843,10 +846,25 @@ export class V4Service {
     const quiet = s.tracking !== 'time';
     const facts = periodFacts({ period: 'first_week', date: from, today, tz: s.timezone, aim, path, entries, progress, weeklyTarget: s.weekly_target, minSession: this.rules.settings.min_session_minutes, quiet, aimStart, allFrom: from });
     const first = firstWeekOf({ facts, today, onboarding: s.onboarding, path, vault, quiet });
-    const v = await this.verdict(s, today, true, undefined, first);
+    // After the week, without Pro: the first-week verdict is not lost (docs/app-first-run.md, "The
+    // day-7 verdict is not lost"). The one made before is given again; if none was made, one is
+    // made now, once per account, and never another.
+    let late = false;
+    let v: ReasonedResult<Verdict | null>;
+    if (first.ended && (await this.access(fw)) === 'free') {
+      const stored = await this.store.getReview('first-week');
+      if (stored) { v = { available: true, value: stored }; late = true; }
+      else if (await this.store.takeLateVerdict(this.now().toISOString())) { v = await this.verdict(s, today, true, undefined, first, async () => true); late = true; }
+      else {
+        // Taken, but nothing stored (a call at the same moment is making it): as without Pro.
+        const again = await this.store.getReview('first-week');
+        v = again ? { available: true, value: again } : { available: false, pro_required: true, feature: 'verdict' };
+        late = !!again;
+      }
+    } else v = await this.verdict(s, today, true, undefined, first);
     const verdictWords = v.available ? (v.value ? ` ${v.value.words}` : '') : ' The verdict and what to push first come with Pro.';
     return done(`${firstWeekSentence(first)}${verdictWords}`, {
-      facts, first_week: first, verdict: v.available ? v.value : null, ...(v.available ? {} : { pro_required: true, feature: 'verdict' }), ...(quiet ? { quiet_numbers: true } : {}),
+      facts, first_week: first, verdict: v.available ? v.value : null, ...(v.available ? {} : { pro_required: true, feature: 'verdict' }), ...(late ? { late_verdict: true } : {}), ...(quiet ? { quiet_numbers: true } : {}),
     });
   }
 

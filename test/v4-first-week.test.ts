@@ -14,7 +14,7 @@ const verdictOut = { words: 'Five days toward the aim against one the week befor
 
 async function week(o: { isPro?: boolean; reviewer?: FakeReviewer | null; start?: Date } = {}) {
   const s = setup({ aim: null, jev: sureJev(), isPro: o.isPro ?? false, reviewer: o.reviewer ?? null, now: o.start });
-  await s.svc.withApp().setAim(AIM_ARGS); // day 1: Wednesday 2026-12-09
+  await s.svc.setAim(AIM_ARGS); // day 1: Wednesday 2026-12-09
   await s.svc.setSettings({ onboarding: { reason: 'ideas', version: 2, source: null, before: { days_last_week: 1, hard_last_done: 'longer', open_ideas: 14, control: 2 } } });
   return s;
 }
@@ -97,21 +97,55 @@ test('first_week: a bad week is said as it was, and labelled behind, not "on tra
   assert.match(f.verdict.words, /4 days toward the aim, against 1 the week before: 3 more/);
 });
 
-test('first_week: after the free week, the numbers stay free and the verdict is Pro', async () => {
-  const s = await week();
+test('first_week after the week, without Pro: the verdict is made once, late, then the same one again; never a new one', async () => {
+  const reviewer = new FakeReviewer({ opus: () => verdictOut });
+  const s = await week({ reviewer });
   s.setNow(new Date('2026-12-17T12:00:00Z'));
+  assert.equal((await s.svc.getReview({}) as any).pro_required, true, 'other verdicts: Pro');
   const r = await s.svc.getReview({ period: 'first_week' }) as any;
   assert.equal(r.first_week.ended, true);
   assert.equal(r.first_week.day, 7);
   assert.deepEqual(r.first_week.days_toward_aim, { before: 1, week: 0 });
-  assert.equal(r.pro_required, true);
-  assert.equal(r.verdict, null);
-  const pro = await week({ isPro: true });
-  pro.setNow(new Date('2026-12-17T12:00:00Z'));
-  assert.ok((await pro.svc.getReview({ period: 'first_week' }) as any).verdict);
+  assert.equal(r.pro_required, undefined);
+  assert.equal(r.late_verdict, true);
+  assert.equal(r.verdict.words, verdictOut.words);
+  assert.equal(reviewer.calls.length, 1);
+  assert.equal(s.store.lateVerdictAt, '2026-12-17T12:00:00.000Z');
+  // An entry later changes nothing: the stored one comes back, no new model call.
+  s.store.entries.set('late', entry('2026-12-16', 'Called 2 clients', { hard: true }));
+  s.setNow(new Date('2026-12-20T12:00:00Z'));
+  const again = await s.svc.getReview({ period: 'first_week' }) as any;
+  assert.equal(again.late_verdict, true);
+  assert.deepEqual(again.verdict, r.verdict);
+  assert.equal(reviewer.calls.length, 1, 'never a new one');
+  // Nothing stored but the one already taken (a delete, a race): as without Pro.
+  s.store.reviews.delete('first-week');
+  const gone = await s.svc.getReview({ period: 'first_week' }) as any;
+  assert.equal(gone.pro_required, true);
+  assert.equal(gone.verdict, null);
 });
 
-test('first_week: no aim, refused; an aim set by an agent counts from the day it was set, with no "before"', async () => {
+test('first_week after the week: the verdict seen on day 7 is the one given again, and spends nothing', async () => {
+  const reviewer = new FakeReviewer({ opus: () => verdictOut });
+  const s = await week({ reviewer });
+  s.setNow(new Date('2026-12-15T12:00:00Z'));
+  const day7 = await s.svc.getReview({ period: 'first_week' }) as any;
+  assert.equal(day7.late_verdict, undefined);
+  s.setNow(new Date('2026-12-18T12:00:00Z'));
+  const later = await s.svc.getReview({ period: 'first_week' }) as any;
+  assert.deepEqual(later.verdict, day7.verdict);
+  assert.equal(later.late_verdict, true);
+  assert.equal(reviewer.calls.length, 1);
+  assert.equal(s.store.lateVerdictAt, null);
+  // Real Pro after the week: a fresh one, as for any Pro answer.
+  const pro = await week({ isPro: true, reviewer: new FakeReviewer({ opus: () => verdictOut }) });
+  pro.setNow(new Date('2026-12-17T12:00:00Z'));
+  const p = await pro.svc.getReview({ period: 'first_week' }) as any;
+  assert.ok(p.verdict);
+  assert.equal(p.late_verdict, undefined);
+});
+
+test('first_week: no aim, refused; without onboarding answers there is no "before"', async () => {
   const none = setup({ aim: null, jev: sureJev() });
   assert.equal((await none.svc.getReview({ period: 'first_week' }) as any).code, 'no_aim');
   const s = setup({ aim: null, jev: sureJev(), isPro: true });

@@ -11,7 +11,7 @@ import { freeWeekStart, freeWeekView } from '../src/v4/free-week.js';
 import { MemoryPending } from '../src/v4/pending.js';
 import { registerDevice, syncTimer, type PushDeps, type PushSender } from '../src/v4/push.js';
 import { call, rpc } from './helpers.js';
-import { FakeReviewer, NOW, setup, sureJev } from './v4-fakes.js';
+import { AIM, FakeReviewer, NOW, setup, sureJev } from './v4-fakes.js';
 
 const AIM_ARGS = { title: '15 paying customers for AimYear Pro', metric: 'paying customers', baseline: 0, target: 15, deadline: '2027-06-30' };
 const DAY = 86400_000;
@@ -27,22 +27,18 @@ test('the week: day 1 is the local day the aim was set, it ends at the midnight 
   assert.deepEqual(freeWeekView(w, new Date('2026-12-15T23:00:00Z')), { started_at: '2026-12-09T22:30:00.000Z', ends_at: '2026-12-15T23:00:00.000Z', day: 7, ended: true });
 });
 
-test('free week: the app\'s first saved aim starts it once; Pro answers for 7 days, then exactly as without Pro', async () => {
+test('free week: the first saved aim starts it once, whoever saved it; Pro answers for 7 days, then exactly as without Pro', async () => {
   const s = setup({ aim: null, jev: sureJev(), isPro: false });
-  const agent = s.svc;
-  const app = s.svc.withApp();
-  // An aim saved by an agent does not start it.
-  assert.equal((await agent.setAim(AIM_ARGS) as any).result, 'done');
-  assert.equal(s.store.freeWeek, null);
-  assert.equal((await agent.getReview({}) as any).pro_required, true);
-  // The app saves an aim: day 1.
-  const set = await app.setAim(AIM_ARGS) as any;
+  assert.equal((await s.svc.getReview({}) as any).pro_required, true, 'no aim, no week');
+  // The first aim, from the app or an agent alike: day 1.
+  const set = await s.svc.setAim(AIM_ARGS) as any;
   assert.equal(set.result, 'done');
   assert.equal(set.free_week.day, 1);
   assert.equal(s.store.freeWeek!.start_date, '2026-12-09');
   // Changing or replacing the aim never restarts it.
   s.setNow(new Date(NOW.getTime() + 2 * DAY));
-  await s.svc.withApp().setAim({ ...AIM_ARGS, title: '20 paying customers for AimYear Pro', target: 20 });
+  const again = await s.svc.setAim({ ...AIM_ARGS, title: '20 paying customers for AimYear Pro', target: 20 }) as any;
+  assert.equal(again.free_week, undefined);
   assert.equal(s.store.freeWeek!.start_date, '2026-12-09');
   // During the week: reasoned answers for the app and for an agent's token alike, without touching the onboarding allowance.
   const review = await s.svc.getReview({}) as any;
@@ -70,13 +66,30 @@ test('free week: the app\'s first saved aim starts it once; Pro answers for 7 da
   assert.equal(await s.svc.hasPro('u1'), false);
 });
 
+test('free week: an aim saved before 0.18.0 counts from its own first date; a later set_aim stores that date, never a new week', async () => {
+  const old = setup({ jev: sureJev(), isPro: false, aim: { ...AIM, set_at: new Date(NOW.getTime() - 10 * DAY).toISOString() } });
+  const b = await old.svc.getBrief() as any;
+  assert.equal(b.access, 'free');
+  assert.equal(b.free_week.ended, true);
+  assert.deepEqual(b.pro_required, ['verdict', 'push_first']);
+  assert.equal(old.store.freeWeek, null, 'a read writes nothing');
+  await old.svc.setAim({ ...AIM_ARGS, title: '20 paying customers for AimYear Pro', target: 20 });
+  assert.equal(old.store.freeWeek!.start_date, '2026-11-29', 'the aim\'s own first date, kept');
+  assert.equal((await old.svc.getSettings() as any).access, 'free');
+  const recent = setup({ jev: sureJev(), isPro: false, aim: { ...AIM, set_at: new Date(NOW.getTime() - 3 * DAY).toISOString() } });
+  const r = await recent.svc.getSettings() as any;
+  assert.equal(r.access, 'free_week');
+  assert.equal(r.free_week.day, 4);
+  assert.ok((await recent.svc.getReview({}) as any).verdict, 'the rest of its week has Pro');
+});
+
 test('free week: real Pro wins; an account that never started one is free with free_week null', async () => {
   const pro = setup({ aim: null, jev: sureJev(), isPro: true });
-  await pro.svc.withApp().setAim(AIM_ARGS);
+  await pro.svc.setAim(AIM_ARGS);
   const b = await pro.svc.getBrief() as any;
   assert.equal(b.access, 'pro');
   assert.equal(b.free_week.day, 1, 'the week is still shown, but real Pro is what counts');
-  const none = setup({ jev: sureJev(), isPro: false });
+  const none = setup({ jev: sureJev(), isPro: false, aim: null });
   const s = await none.svc.getSettings() as any;
   assert.equal(s.access, 'free');
   assert.equal(s.free_week, null);
@@ -93,7 +106,7 @@ test('free week: the timer\'s pushes go out during the week and stop after it', 
   const sender = new FakeSender();
   const deps: PushDeps = { sender, pending: new MemoryPending() };
   const s = setup({ aim: null, jev: sureJev(), isPro: false, onTimer: svc => syncTimer(svc, deps) });
-  await s.svc.withApp().setAim(AIM_ARGS);
+  await s.svc.setAim(AIM_ARGS);
   await registerDevice(s.svc, deps, { token: 'android-token-1', platform: 'android' }, NOW);
   sender.multi = [];
   await s.svc.startWork({ what: 'Write the pilot offer' });
@@ -104,7 +117,7 @@ test('free week: the timer\'s pushes go out during the week and stop after it', 
   assert.equal(sender.multi.length, 0, 'after the week: none, as without Pro');
 });
 
-test('free week over HTTP: set_aim with the app\'s sign-in starts it, an agent\'s token does not; POST /devices is open during the week, 402 after', async () => {
+test('free week over HTTP: an agent\'s set_aim starts it like the app\'s; POST /devices is open during the week, 402 after', async () => {
   const s = setup({ aim: null, jev: sureJev(), isPro: false });
   const pro = createPro({ env: {}, fetch: (async () => { throw new Error('no network'); }) as any, getStatus: async () => null, saveStatus: async () => {} });
   const verifyIdToken = async (t: string) => { if (t === 'eyJh.app-u1.sig') return { uid: 'u1', firebase: { sign_in_provider: 'apple.com' } } as any; throw new Error('bad'); };
@@ -118,11 +131,10 @@ test('free week over HTTP: set_aim with the app\'s sign-in starts it, an agent\'
   const device = () => fetch(`${base}/devices`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer eyJh.app-u1.sig' }, body: JSON.stringify({ token: 'ios-token-1', platform: 'ios' }) });
   try {
     assert.equal((await device()).status, 402, 'no aim, no free week yet');
-    assert.equal(toolJson(await tool('tok', 'set_aim', AIM_ARGS)).result, 'done');
-    assert.equal(s.store.freeWeek, null, 'an agent\'s aim starts nothing');
-    const r = toolJson(await tool('eyJh.app-u1.sig', 'set_aim', AIM_ARGS));
+    const r = toolJson(await tool('tok', 'set_aim', AIM_ARGS));
     assert.equal(r.result, 'done');
-    assert.equal(r.free_week.day, 1);
+    assert.equal(r.free_week.day, 1, 'an agent\'s aim starts it too');
+    assert.equal(toolJson(await tool('eyJh.app-u1.sig', 'set_aim', AIM_ARGS)).free_week, undefined, 'the app\'s later aim does not restart it');
     assert.equal((await device()).status, 200);
     const agentReview = toolJson(await tool('tok', 'get_review', {}));
     assert.ok(agentReview.verdict, 'the same account through an agent: the same Pro answers');

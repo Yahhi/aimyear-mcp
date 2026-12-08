@@ -3,9 +3,13 @@
  * decided 2026-12-08). The app is free for 7 days with everything Pro has, then the paywall;
  * no store trial and no payment details.
  *
- * - It starts the first time the account saves an aim (set_aim) with the app's Firebase
- *   sign-in, and is stored once on the person's own document ({root}/users/{uid}, field
- *   free_week). Changing or replacing the aim never restarts it; deleting the account deletes it.
+ * - It runs 7 days from the day the aim was first saved, whoever saved it (the app or the
+ *   person's own agent; her decision 2026-12-08), and is stored once on the person's own
+ *   document ({root}/users/{uid}, field free_week) by set_aim. An aim saved before 0.18.0 counts
+ *   from its own first date (set_at), so for most of those the week is already over. Changing or
+ *   replacing the aim never restarts it; deleting the account deletes it.
+ * - After the week, the first-week verdict is still given once without Pro (service.ts
+ *   firstWeekReview, "The day-7 verdict is not lost").
  * - Day 1 is the local day the aim was set; day 7 is six days later; the week ends at the local
  *   midnight that starts day 8, in the timezone the account had when the week started.
  * - While it runs, the account is Pro wherever the server checks Pro (src/v4/service.ts hasPro):

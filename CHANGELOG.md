@@ -2,6 +2,20 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.18.1 (v4): the free week runs from the aim, whoever set it, and the day-7 verdict is not
+lost (docs/app-first-run.md, decided 2026-12-08).
+- **Any `set_aim` starts the free week**, the person's own agent's (OAuth or token) as well as
+  the app's. It is still stored once and never restarted by a changed or replaced aim.
+- **An aim saved before 0.18.0 counts from its own first date** (`set_at`). If that was more
+  than 7 days ago, `access` is `"free"` and `free_week.ended` is true straight away; within 7
+  days, the rest of the week has Pro. Reading it writes nothing; the next `set_aim` stores that
+  same date.
+- **The day-7 verdict is given late**: after the week, without Pro, `get_review {period:
+  "first_week"}` still answers with `verdict` and `late_verdict: true`. The verdict already
+  made (on day 7) is given again; if none was made, one is made now, once per account
+  (`late_verdict_at` on the account), and the same one is given again afterwards, never a
+  new one. Other verdicts stay Pro.
+
 Gift refunds during a redeem (no MCP change, the version stays 0.18.0): a refund that lands
 while the same code is being redeemed now wins. The code stays refunded and the Pro just
 granted is taken back; `POST /gift/redeem` answers `refunded` (or `busy`, when a newer claim
