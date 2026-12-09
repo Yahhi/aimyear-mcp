@@ -2,6 +2,18 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.20.0 (v4): change the path in plain words (the app's Path screen, decided 2026-12-09).
+- **New app route `POST /path/propose`** `{ messages, stage?, step?, language? }`: AimYear
+  turns the person's words into concrete changes (`op`: add_step, move_step, rename_step,
+  stop_step, done_step, add_stage, edit_stage, move_stage, stop_stage, each with `words`) or
+  asks a `question`. One reasoned call (Haiku; Opus once when Haiku's answer is unusable);
+  changes that don't fit the current path are dropped. Nothing is saved. Pro or the free week
+  (402 `pro_required`).
+- **New app route `POST /path/apply`** `{ changes }`: checks them again (400 when the path
+  changed), then writes them through `set_path` (one call for the structure), `edit_step` and
+  `edit_stage`, so the gate reviews every write. Answers the envelope with `applied` and
+  `path` (the `get_path` answer). Free. The MCP tools are unchanged.
+
 0.19.0 (v4): pause work (rule timer.pause, her ask 2026-12-09).
 - **New tool `pause_work`** stops a session's clock and keeps the work open, unfinished.
   `get_brief` lists it under `paused` (with `minutes_so_far`) and says so in `speak`.
