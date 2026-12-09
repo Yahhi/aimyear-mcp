@@ -19,6 +19,7 @@
     "access-doc": "tsx scripts/access-doc.ts",
     "surface-lock": "tsx scripts/surface-lock.ts",
     "surface-lock-v4": "tsx scripts/surface-lock-v4.ts",
+    "rules-doc": "tsx scripts/rules-doc.ts",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true"
   },
   "license": "SEE LICENSE IN LICENSE.md",

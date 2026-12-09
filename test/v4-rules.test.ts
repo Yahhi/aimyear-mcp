@@ -14,7 +14,7 @@ const srcFiles = (dir: string): string[] => readdirSync(dir).flatMap(f => statSy
 
 test('the rules file parses: settings, rule ids, levels, JEV questions', () => {
   const rb = rules();
-  assert.match(rb.version, /^2026-12-08\.2\+[0-9a-f]{8}$/);
+  assert.match(rb.version, /^2026-12-08\.3\+[0-9a-f]{8}$/);
   assert.equal(rb.settings.min_session_minutes, 2);
   assert.equal(rb.settings.weekly_target_default, 4);
   assert.ok(rb.rules.size >= 25);
@@ -38,8 +38,10 @@ test('the parser refuses a broken file instead of starting with half the rules',
   const head = '---\nversion: 1\njev_min_confidence: 0.8\nmin_session_minutes: 2\nmax_entry_minutes: 9\nmin_entry_chars: 1\nmax_entry_chars: 9\nweekly_target_default: 4\nweekly_target_min: 1\nweekly_target_max: 7\naim_horizon_days: 366\nmax_tracks: 3\nmax_stages_per_track: 6\nmax_steps_per_stage: 20\nnot_working_weeks: 3\nbehind_margin: 0.1\n---\n';
   assert.throws(() => parseRules(`${head}### a.b\nlevel: sometimes\nadjustable: no\n\nx`), /level must be/);
   assert.throws(() => parseRules(`${head}### a.b\nlevel: jev\nadjustable: no\nask: boolean\n\nx`), /needs yes: and no:/);
-  assert.throws(() => parseRules(`${head}### a.b\nlevel: code\nadjustable: no\n\nx\n### a.b\nlevel: code\nadjustable: no\n\ny`), /duplicate/);
-  const ok = parseRules(`${head}### a.b\nlevel: code\nadjustable: no\n\nThe text.\n\n## Next section\n`);
+  assert.throws(() => parseRules(`${head}### a.b\nlevel: code\nadjustable: no\nwhen: entry\n\nx\n### a.b\nlevel: code\nadjustable: no\nwhen: entry\n\ny`), /duplicate/);
+  assert.throws(() => parseRules(`${head}### a.b\nlevel: code\nadjustable: no\n\nx`), /when: is missing/);
+  assert.throws(() => parseRules(`${head}### a.b\nlevel: code\nadjustable: no\nwhen: lunch\n\nx`), /unknown situation/);
+  const ok = parseRules(`${head}### a.b\nlevel: code\nadjustable: no\nwhen: always\n\nThe text.\n\n## Next section\n`);
   assert.equal(ok.rule('a.b').text, 'The text.');
 });
 
@@ -105,4 +107,27 @@ test('styles: off by default, a version mismatch or a threshold that would switc
   const r = await resolveStyle({ id: 's', version: 1 }, src, rb, true);
   assert.equal(r!.jev_min_confidence, undefined);
   assert.equal(r!.model_addition, 'add');
+});
+
+test('progressive disclosure: each situation gets its rules in full, the rest by first line; by-situation.md is current', async () => {
+  const { rules, rulesFor, situationNotes, SITUATIONS } = await import('../src/v4/rules.js');
+  const { rulesBySituation } = await import('../src/v4/rules-doc.js');
+  const rb = rules();
+  for (const r of rb.rules.values()) assert.ok(r.when.length, `${r.id} has no when`);
+  for (const s of SITUATIONS) {
+    const d = rulesFor(rb, s);
+    assert.equal(d.full.length + d.listed.length, rb.rules.size, s);
+    for (const id of ['answer.envelope', 'answer.no_invented_facts', 'method.thematic']) assert.ok(d.full.includes(id), `${s} misses ${id}`);
+    assert.ok(d.text.length < rb.text.length * 0.6, `${s} is not much shorter than the whole file`);
+  }
+  const e = rulesFor(rb, 'entry');
+  for (const id of ['entry.concrete', 'entry.toward_aim', 'entry.hard', 'entry.step', 'method.hard_first']) assert.ok(e.full.includes(id), id);
+  assert.ok(e.listed.includes('aim.fields') && e.text.includes('- aim.fields: A count aim has a title'));
+  assert.match(e.text, /later stage \(later_stage: true\)/);
+  // The verdict section's opening text comes with its rules.
+  assert.match(rulesFor(rb, 'verdict').text, /The verdict says whether the way is working/);
+  assert.deepEqual(situationNotes('entry', { hasAim: true, openSteps: 3, laterSteps: true, tracking: 'time' }).length, 1);
+  assert.deepEqual(situationNotes('entry', { hasAim: true, openSteps: 3, laterSteps: false, tracking: 'time' }), []);
+  const { readFileSync } = await import('node:fs');
+  assert.equal(readFileSync(new URL('../rules/by-situation.md', import.meta.url), 'utf8'), rulesBySituation(rb), 'run npm run rules-doc');
 });

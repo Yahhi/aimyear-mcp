@@ -1,5 +1,5 @@
 ---
-version: 2026-12-08.2
+version: 2026-12-08.3
 jev_min_confidence: 0.85
 min_session_minutes: 2
 max_entry_minutes: 960
@@ -19,21 +19,28 @@ behind_margin: 0.1
 
 The one place where AimYear's method and its data rules are written down. The server loads
 this file at start. Every level of the gate reads it: the code checks cite rule ids from
-here, JEV's questions are built from the `ask` rules below, and Claude Haiku and the
-strongest model receive the whole file. When a rule changes, change it here; the skill and
-the docs follow this file.
+here, JEV's questions are built from the `ask` rules below, Claude Haiku receives the rules
+of the write's situation (see `when` below) and the strongest model receives the whole file.
+When a rule changes, change it here; the skill and the docs follow this file.
 
 A rule is a `###` heading with its id, a few `key: value` lines, a blank line and its text.
 - `level`: where it is enforced first: `code`, `jev` (a yes/no or pick-one question), `model`.
 - `adjustable`: what a working style may change: `no` (a core rule), `threshold` (how sure the
   gate must be), `emphasis` (tone and what is praised or pushed).
 - `ask`, `yes`, `no`: a question JEV answers, and what each answer means.
+- `when`: the situations the rule is for: `aim` (setting the aim), `path` (the path, its
+  stages and steps), `progress`, `vault` (the aim vault), `plan` (the day plan), `routines`,
+  `entry` (recording work and the timer), `shape` (the week's shape), `settings`, `verdict`
+  (the review and what to push first), or `always`. Claude Haiku receives the rules of the
+  write's situation in full and every other rule by its first line; the strongest model
+  receives the whole file. rules/by-situation.md shows what each situation receives.
 
 ## The method
 
 ### method.one_aim
 level: model
 adjustable: no
+when: aim
 
 One big aim for the year, countable or checkable. Usually a number in a unit, a value today,
 a target and a deadline within 12 months. When no honest number exists, a one-time result
@@ -44,6 +51,7 @@ healthier", "save money" and "find someone" are wishes, not aims.
 ### method.big_aim
 level: model
 adjustable: no
+when: aim, path
 
 Keep the aim big; make every step achievable. Never shrink the aim to make it feel safe.
 Order the path so each stage is possible now.
@@ -51,6 +59,7 @@ Order the path so each stage is possible now.
 ### method.preconditions
 level: model
 adjustable: emphasis
+when: aim, path, vault, verdict
 
 If the aim can't happen yet, work on what makes it possible. When the aim is paying
 customers and there is no paywall, paying is the next stage, not today's work. Before it
@@ -61,6 +70,7 @@ to the point of conversion. The same shape works outside money.
 ### method.hard_first
 level: model
 adjustable: emphasis
+when: path, plan, routines, entry, verdict
 
 A small step toward the aim first, then comfortable work. The hard part is the work people
 put off: asking, selling, sending, publishing, applying, calling. Preparation (a CV, a
@@ -71,6 +81,7 @@ focus blocks and ends with something checkable.
 ### method.honest_record
 level: model
 adjustable: no
+when: entry, verdict
 
 Honest record, told once. Record what really moved toward the aim, and whether it was the
 hard thing. A move (no duration) and a tracked session are the same kind of fact; minutes
@@ -80,6 +91,7 @@ cheerleading.
 ### method.weekly_target
 level: code
 adjustable: no
+when: settings, verdict
 
 A weekly target, not an unbroken streak. The person picks how many days a week they want to
 move toward the aim (1 to 7, default 4). A missed day is ordinary; only the week counts.
@@ -88,6 +100,7 @@ Lead with "3 of 4 days this week", never with a broken streak.
 ### method.thematic
 level: model
 adjustable: no
+when: always
 
 AimYear remembers the aim and only the aim. It keeps what moves the aim: the aim, the path,
 ideas for reaching it, the people and companies involved, decisions about the way, what was
@@ -97,6 +110,7 @@ note or a meeting agenda belongs in the person's project, not here.
 ### method.facts_over_hours
 level: code
 adjustable: no
+when: entry, verdict
 
 "Did she work toward the aim today / this week" counts entries, never minutes. Minutes
 appear only where the person wants hours.
@@ -106,6 +120,7 @@ appear only where the person wants hours.
 ### aim.fields
 level: code
 adjustable: no
+when: aim
 
 A count aim has a title, a metric (the one number and its unit), a value today (baseline), a
 target that differs from it, and a deadline. A done aim (a one-time result checked yes or no)
@@ -115,6 +130,7 @@ time.
 ### aim.horizon
 level: code
 adjustable: no
+when: aim
 
 The deadline is in the future and at most `aim_horizon_days` days away. A longer dream is
 fine; store its 12-month slice.
@@ -122,6 +138,7 @@ fine; store its 12-month slice.
 ### aim.countable
 level: jev
 adjustable: no
+when: aim
 ask: boolean
 yes: The aim names something that can be counted (a number in a unit, read somewhere) or checked yes or no at the deadline: "15 paying customers", "run 10 km under 60 minutes", "launch v2 in the stores", "pass the B2 exam".
 no: The aim is a wish or a feeling with nothing to count or check: "be healthier", "save money", "grow the business", "find someone", "be calmer".
@@ -134,6 +151,7 @@ exist, at the deadline (rule method.one_aim).
 ### path.shape
 level: code
 adjustable: no
+when: path
 
 A path has up to `max_tracks` tracks, each a different way to the same aim, each saying how it
 alone would reach the aim (`reach`). Each track has up to `max_stages_per_track` open stages,
@@ -143,6 +161,7 @@ metric and a target) or measured by its steps. A stage has up to `max_steps_per_
 ### path.nothing_ends_silently
 level: code
 adjustable: no
+when: path
 
 A step or a stage ends as done or as stopped, never by disappearing. Done needs a done note
 (what came back); stopped needs a reason. Replacing the path cannot drop an open step or
@@ -151,6 +170,7 @@ stage: stop it first. Done and stopped ones stay as history.
 ### step.concrete
 level: jev
 adjustable: threshold
+when: path, plan
 ask: boolean
 yes: The step is one concrete action that fits in a few focus blocks and ends with something checkable: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with the current CV".
 no: The step is a topic, an area or an open-ended activity with no checkable end: "do marketing", "work on the app", "think about pricing", "improve the CV".
@@ -158,6 +178,7 @@ no: The step is a topic, an area or an open-ended activity with no checkable end
 ### step.hard
 level: jev
 adjustable: emphasis
+when: path, plan
 ask: boolean
 yes: Doing the step means the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
 no: The step is preparation or building: research, a profile, a CV, polishing, coding, planning.
@@ -165,6 +186,7 @@ no: The step is preparation or building: research, a profile, a CV, polishing, c
 ### stage.hard_first
 level: model
 adjustable: emphasis
+when: path
 
 The first open step of each stage is on the hard part (rule method.hard_first). Preparation
 comes first only when it blocks the hard step, and only as much as it blocks: "apply to 2
@@ -173,6 +195,7 @@ roles with the current CV" before "rewrite the CV".
 ### step.done_note
 level: code
 adjustable: no
+when: path, progress
 
 A finished step or stage says what came back: who answered, how many, what number moved
 ("3 replied, 1 wants a call"), in the words of rule entry.concrete. Finishing a step records it
@@ -181,6 +204,7 @@ as a move toward the aim, unless an entry already records it.
 ### step.stop_reason
 level: code
 adjustable: no
+when: path
 
 A stopped step or stage says why ("nobody on the waitlist answered in 2 weeks"). AimYear then
 proposes what replaces it, or asks for it (rule answer.free_line: the proposal is Pro).
@@ -188,6 +212,7 @@ proposes what replaces it, or asks for it (rule answer.free_line: the proposal i
 ### progress.value
 level: code
 adjustable: no
+when: progress, verdict
 
 A value of the aim's metric or of a countable stage, on a date that is not in the future, with
 an optional note of what moved it ("Joey paid $100"). One value per date: a second one corrects
@@ -198,6 +223,7 @@ it. A countable stage that reaches its target is done. For a done aim, 1 marks i
 ### vault.on_topic
 level: jev
 adjustable: no
+when: vault
 ask: boolean
 yes: It is about the aim or the way to it: an idea for reaching the aim, a person who matters for it (a buyer, a partner, a lead, someone who helps), a decision about the aim or the path and why, or a note the person wants back when working toward the aim.
 no: It is not about the aim: app design or code details, a project's docs, an unrelated to-do, shopping, private matters that do not touch the aim.
@@ -208,6 +234,7 @@ stored: the answer says where it belongs instead.
 ### vault.kind
 level: jev
 adjustable: no
+when: vault
 
 What a vault item is: an idea (something to try toward the aim), a person (someone who
 matters for the aim, with what was said or agreed), a decision (what was decided about the aim
@@ -217,6 +244,7 @@ the kind; otherwise JEV picks it.
 ### vault.placement
 level: model
 adjustable: emphasis
+when: vault, verdict
 
 An item is placed on the one open stage where acting on it would help the aim most, not
 necessarily the current one, with one line on when it comes back and why ("Comes up in
@@ -227,6 +255,7 @@ An item whose stage closed before it was used is placed again. Never call an ide
 ### vault.idea_status
 level: code
 adjustable: no
+when: vault, verdict
 
 An idea waits (placed or not), is taken (it became a step of the path), is done (made real) or
 is let go (kept as history, out of the way). An idea that fits the current stage comes up in
@@ -237,6 +266,7 @@ get_brief.
 ### plan.one_main
 level: code
 adjustable: no
+when: plan
 
 A day's plan has exactly one main step toward the aim (once there is an aim): one action that
 fits in one or two focus blocks and ends with something checkable, ideally the next step of a
@@ -245,6 +275,7 @@ current stage. The rest of the day is whatever the person likes, without guilt.
 ### plan.main_hard
 level: jev
 adjustable: emphasis
+when: plan
 ask: boolean
 yes: The main step is on the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
 no: The main step is preparation or building: research, a profile, a CV, polishing, coding, planning.
@@ -255,6 +286,7 @@ the plan is still saved.
 ### routine.toward_aim
 level: jev
 adjustable: no
+when: routines
 ask: boolean
 yes: Doing this routine moves the person toward their aim: it is outreach, practice or another repeated action that feeds the aim.
 no: The routine is about other life: health, family, chores, or work that does not feed the aim.
@@ -272,6 +304,7 @@ redirect a routine for not moving the aim; refuse only a routine that is not a r
 ### entry.fact
 level: model
 adjustable: no
+when: entry
 
 An entry is one fact of work that already happened: a move, or a session with its minutes.
 A plan or an intention ("will call Prisma tomorrow") is not an entry: it belongs in the
@@ -281,6 +314,7 @@ belongs in the aim vault (when it is about the aim) or in the person's own proje
 ### entry.not_future
 level: code
 adjustable: no
+when: entry
 
 An entry cannot happen in the future. A clock up to 2 minutes ahead of the server is taken
 as now.
@@ -288,6 +322,7 @@ as now.
 ### entry.minutes
 level: code
 adjustable: no
+when: entry
 
 A move has no minutes. A session has whole minutes, at least `min_session_minutes` and at
 most `max_entry_minutes`. A session under `min_session_minutes` is an accidental start and
@@ -296,6 +331,7 @@ is not recorded. With tracking set to `moves`, no minutes are stored at all.
 ### entry.length
 level: code
 adjustable: no
+when: entry
 
 An entry says something: at least `min_entry_chars` characters and at most
 `max_entry_chars`.
@@ -303,6 +339,7 @@ An entry says something: at least `min_entry_chars` characters and at most
 ### entry.duplicate
 level: code
 adjustable: no
+when: entry
 
 The same entry is recorded once. An entry with the same words (ignoring case and spaces),
 the same local day and the same minutes as one already on record is a duplicate.
@@ -310,6 +347,7 @@ the same local day and the same minutes as one already on record is a duplicate.
 ### entry.concrete
 level: jev
 adjustable: threshold
+when: entry, path
 ask: boolean
 yes: The entry names at least ONE of these, and one is enough: who was contacted, what was made, how many, or what came back (a reply, a number, a result, or that nothing came back yet). Examples: "emailed 3 founders from the waitlist about a pilot; 1 replied", "published the pricing post on dev.to", "call with Prisma: they want a pilot price", "Built the booking page and a price list; what came back: nothing yet, nobody saw it".
 no: The entry names none of the four: only an activity or a topic, with nothing that says who, what was made, how many or what came back. Examples: "worked on marketing", "did some outreach", "coding", "progress on the app".
@@ -326,6 +364,7 @@ asked to be concrete.
 ### entry.toward_aim
 level: jev
 adjustable: no
+when: entry
 ask: boolean
 yes: The work moves the person's aim, as written in the aim and its path: it builds, sells, publishes, asks, learns or prepares something that the aim's number or result depends on.
 no: The work is not toward the aim: paid work for someone else, another project with no path to the aim, family, health routines, errands, rest.
@@ -340,6 +379,7 @@ When there is no aim yet, nothing is toward the aim.
 ### entry.hard
 level: jev
 adjustable: emphasis
+when: entry
 ask: boolean
 yes: The work is the hard part: something the person tends to put off because it exposes them to an answer. Asking, selling, sending, publishing, applying, calling, showing work to strangers, or preparation that directly blocked such a step.
 no: Comfortable work: building, polishing, research, planning, organising, learning, or anything that is not toward the aim.
@@ -350,6 +390,7 @@ aim is never hard.
 ### entry.step
 level: jev
 adjustable: no
+when: entry
 
 Which step of the path an entry belongs to, when the path has steps. JEV picks one of the
 open steps (the current stages' and the later stages', which are marked) or "none". Pick the
@@ -358,6 +399,7 @@ step the work serves, even when it is in a later stage. With no path yet, there 
 ### entry.correction
 level: code
 adjustable: no
+when: entry
 
 The person's AI can correct the model's judgement of an entry (toward the aim, hard, which
 step). A correction is kept as the person's, and the model never overwrites it.
@@ -367,6 +409,7 @@ step). A correction is kept as the person's, and the model never overwrites it.
 ### timer.asked_only
 level: code
 adjustable: no
+when: entry
 
 The timer starts and stops only when the person asks. Recording past work with add_entry is
 always fine.
@@ -374,6 +417,7 @@ always fine.
 ### timer.stop_says_what_changed
 level: code
 adjustable: no
+when: entry
 
 Stopping work says what changed, in the words of rule entry.concrete. The stopped session
 becomes an entry and passes the same review.
@@ -381,6 +425,7 @@ becomes an entry and passes the same review.
 ### timer.moves_only
 level: code
 adjustable: no
+when: entry
 
 With tracking set to `moves`, there is no timer: start_work refuses and points to add_entry
 without minutes.
@@ -390,6 +435,7 @@ without minutes.
 ### shape.busy_has_no_title
 level: code
 adjustable: no
+when: shape
 
 The week's shape and a day's changes store busy time, free blocks and meetings toward the
 aim. Busy time is stored without its title: AimYear keeps what is about the aim, nothing
@@ -398,6 +444,7 @@ else.
 ### shape.aim_meeting
 level: jev
 adjustable: no
+when: shape
 ask: boolean
 yes: The meeting itself moves the aim: a call with a prospect, customer, partner, investor, recruiter or anyone the aim depends on.
 no: Any other meeting or event: paid work, school, family, doctor, a routine.
@@ -407,6 +454,7 @@ A meeting toward the aim keeps its title. Any other event is stored as busy time
 ### shape.times
 level: code
 adjustable: no
+when: shape
 
 A block has days of the week (mon to sun), a start and an end in HH:MM, and the end comes
 after the start on the same day.
@@ -416,6 +464,7 @@ after the start on the same day.
 ### settings.timezone
 level: code
 adjustable: no
+when: settings
 
 The timezone is an IANA name, such as Europe/Madrid. Days and weeks (Monday to Sunday) are
 cut in it.
@@ -423,6 +472,7 @@ cut in it.
 ### settings.weekly_target
 level: code
 adjustable: no
+when: settings
 
 The weekly target is a whole number of days, from `weekly_target_min` to
 `weekly_target_max`.
@@ -430,6 +480,7 @@ The weekly target is a whole number of days, from `weekly_target_min` to
 ### settings.public_work
 level: code
 adjustable: no
+when: settings
 
 Nothing goes public by itself unless the person chose it: work toward the aim (`aim`) and the
 named projects in `public_work` post a WIP todo 10 minutes after the entry, unless cancelled
@@ -438,6 +489,7 @@ named projects in `public_work` post a WIP todo 10 minutes after the entry, unle
 ### settings.onboarding
 level: code
 adjustable: no
+when: settings, verdict
 
 The app's onboarding keeps why the person came (`reason`, `version`, `source`) and the
 "before": their own answers about where they are (days toward the aim last week, 0 to 7; when
@@ -451,6 +503,7 @@ in code, and no model judges them.
 ### count.day_toward_aim
 level: code
 adjustable: no
+when: verdict
 
 A day toward the aim is a local day with at least one entry judged toward the aim: a move,
 or a session of `min_session_minutes` or more. A move and a session count the same; minutes
@@ -467,6 +520,7 @@ the alternative from the candidates it is given. The verdict and what to push fi
 ### verdict.not_working
 level: code
 adjustable: no
+when: verdict
 
 A track (or the whole path, without tracks) is not working when each of the last
 `not_working_weeks` full weeks had a day of effort on it and nothing moved in that time: no
@@ -478,6 +532,7 @@ that waits for that track or is not placed), or the question to ask.
 ### verdict.behind
 level: code
 adjustable: no
+when: verdict
 
 Behind, when it is not "not working" and one of these holds: last full week had fewer days
 toward the aim than the weekly target; the aim's number is below the straight line from where
@@ -488,6 +543,7 @@ most.
 ### verdict.on_track
 level: code
 adjustable: no
+when: verdict
 
 On track otherwise, including the first week of an aim, when there is not enough record to
 judge. Say what holds it up, plainly, without praise for hours.
@@ -495,6 +551,7 @@ judge. Say what holds it up, plainly, without praise for hours.
 ### verdict.record
 level: model
 adjustable: emphasis
+when: verdict
 
 Asked for the whole record (`get_review` period `all`), the verdict reads every entry toward
 the aim, also those from before the aim was set: what was tried and what came back. It says
@@ -505,6 +562,7 @@ or "not enough record" when there is a record. The label still comes from the ru
 ### verdict.first_week
 level: model
 adjustable: no
+when: verdict
 
 Asked for the first week (`get_review` period `first_week`, day 7 of the free week), the
 verdict sets the 7 days since the aim against the person's own "before": days toward the aim
@@ -520,6 +578,7 @@ weekly target is behind, never "on track" for being the first week.
 ### verdict.push_first
 level: model
 adjustable: emphasis
+when: verdict
 
 What to push first: one open step of a current stage, on the hard part (rule
 method.hard_first); for "behind", the step that moves the number most; for "not working", the
@@ -530,6 +589,7 @@ alternative or the question. One short why, from the facts.
 ### answer.envelope
 level: code
 adjustable: no
+when: always
 
 Every reply has `result`: `done` (saved as sent), `done_with_changes` (saved, with `changes`:
 what AimYear changed and why), `needs_changes` (not saved: `requests` say which field, what
@@ -540,6 +600,7 @@ is wrong and an example; the person's AI fixes it and sends again) or `refused` 
 ### answer.no_invented_facts
 level: model
 adjustable: no
+when: always
 
 The reviewer never invents facts. A rewrite may restructure the person's words and ask for
 what is missing ("how many people?"), but never adds a number, a name or a result that the
@@ -548,6 +609,7 @@ person did not give.
 ### answer.free_line
 level: code
 adjustable: no
+when: path, vault, verdict
 
 The check of correct data on every save is free for everyone. A reasoned answer beyond the
 check (reviews, the verdict, what to push first, choosing a better idea, placing an idea) is
