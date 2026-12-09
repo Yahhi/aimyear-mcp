@@ -937,7 +937,8 @@ export class V4Service {
       running.length ? `Running: ${running.map(r => `"${r.what}"`).join(', ')}.` : 'Nothing runs now.',
       `Today: ${todayEntries.length} entr${todayEntries.length === 1 ? 'y' : 'ies'}${todayEntries.length ? `, ${aimToday} toward the aim` : ''}.`,
       weekSentence(week),
-      verdict.available && verdict.value ? verdict.value.words : '',
+      // The verdict's label and words only when the person asks (docs/app-data.md, 2026-12-09): here, what to push first.
+      verdict.available && verdict.value ? pushFirstSentence(verdict.value.push_first) : '',
       ideasNow.length ? `${ideasNow.length === 1 ? 'An idea fits' : `${ideasNow.length} ideas fit`} the current stage: ${ideasNow.map(v => quote(v.text, 60)).join('; ')}.` : '',
       dayShape?.level && dayShape.level !== 'usual' ? `Today is marked ${dayShape.level}.` : '',
     ].filter(Boolean);
@@ -1009,6 +1010,15 @@ function whereWords(v: ItemView) {
   if (v.state === 'waiting' && v.stage) return `It comes up when "${v.stage.title}" is the current stage${v.track ? ` of ${v.track.title}` : ''}.`;
   if (v.state === 'waiting' && v.track) return `It waits in the track ${v.track.title}.`;
   return '';
+}
+
+/** What to push first, without the verdict's label: get_brief's speak line says it every day. */
+export function pushFirstSentence(p: { step: { title: string } | null; idea: { text: string } | null; question: string | null; why: string } | null | undefined): string {
+  if (!p) return '';
+  const what = p.step ? `"${p.step.title}"` : p.idea ? `the idea "${quote(p.idea.text, 80)}"` : p.question ? `answer this: ${p.question}` : '';
+  if (!what) return '';
+  const why = p.why.trim();
+  return `Push first: ${what}.${why ? ` ${/[.!?]$/.test(why) ? why : `${why}.`}` : ''}`;
 }
 
 /** The verdict in plain words when no model answered (rules verdict.*). */

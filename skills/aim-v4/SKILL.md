@@ -17,9 +17,10 @@ tracker in local files: the aim and its record live on the user's AimYear accoun
 ## Start every chat with get_brief
 
 Call `get_brief` first, before anything else in a chat, and say its `speak` line in your own
-words. It has the aim and its number, the verdict (`on_track`, `behind`, `not_working`) and
-**what to push first** (Pro), the next step of each current stage, ideas that fit now, what
-runs, today's entries and the days toward the aim this week against the weekly target.
+words. It has the aim and its number, **what to push first** (Pro), the next step of each
+current stage, ideas that fit now, what runs, today's entries and the days toward the aim
+this week against the weekly target. The verdict (`on_track`, `behind`, `not_working`) is in
+its `verdict` field: say it only when the user asks how they are doing, never in every reply.
 
 When `push_first` names a step, offer it before anything else: "First: X. Then whatever you
 like." When it names an idea or a question (`not_working`), ask the user that question.

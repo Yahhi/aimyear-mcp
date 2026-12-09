@@ -128,7 +128,10 @@ test('get_brief: today\'s verdict, made once a day, with what to push first (Pro
   const b1 = await s.svc.getBrief() as any;
   assert.equal(b1.verdict.label, 'on_track');
   assert.equal(b1.push_first.step.title, 'Email 10 people from the waitlist');
-  assert.match(b1.speak, /Words for brief\./);
+  // The label and its words only when asked (docs/app-data.md, 2026-12-09): the speak line pushes the step.
+  assert.doesNotMatch(b1.speak, /Words for brief|Behind|On track/);
+  assert.match(b1.speak, /Push first: "/);
+  assert.equal(b1.verdict.words, "Words for brief.");
   const opusCalls = reviewer.tiers().filter(t => t === 'opus').length;
   await s.svc.getBrief();
   assert.equal(reviewer.tiers().filter(t => t === 'opus').length, opusCalls, 'the second brief of the day reuses the verdict');

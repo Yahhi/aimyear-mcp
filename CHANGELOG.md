@@ -2,6 +2,15 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.18.3 (v4): the verdict only when asked (docs/app-data.md, decided 2026-12-09).
+- **`get_brief`'s `speak` no longer says the verdict** (on track, behind, not working) or its
+  words: it says what to push first and why ("Push first: "X". It is the hard part."). The
+  `verdict` and `push_first` fields are unchanged. The server instructions, the get_brief
+  description and the aim skill say: the verdict only when the person asks how they are doing.
+- The rules file says which situations each rule is for (`when:`), and rules/by-situation.md
+  shows what each situation would receive (`npm run rules-doc`). The gate still sends the
+  whole file. Rules 2026-12-08.3.
+
 0.18.2 (v4): an entry can serve a later stage's step (docs/path-tracks.md, decided 2026-12-08).
 - **The reviewer sees every open step of the path**, not only the current stages' ones. Steps of
   later stages carry `later_stage: true` (and "a later stage: <title>" in the step choice), and an
