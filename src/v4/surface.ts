@@ -38,6 +38,12 @@ export function surfaceDoc(init: Obj | null, tools: Obj[] | null, resources: Obj
 
 /** The anonymous surface of the v4 server, as a client sees it before signing in. */
 export async function surfaceV4() {
+  const { init, doc } = await surfaceDocV4();
+  return { form: 'mcp-surface/1', version: String(init.serverInfo?.version ?? ''), sha256: sha256(doc), tools: doc.tools?.length ?? 0, prompts: doc.prompts?.length ?? 0, resources: doc.resources?.length ?? 0 };
+}
+
+/** What a client receives on connecting: the initialize result and the lists (scripts/gate-map.ts shows them too). */
+export async function surfaceDocV4() {
   const server = buildV4Server(null);
   const [client, srv] = InMemoryTransport.createLinkedPair();
   await server.connect(srv);
@@ -54,5 +60,5 @@ export async function surfaceV4() {
   const list = async (method: string, key: string) => { const r = await call(method); return r.error ? null : (r.result[key] as Obj[]); };
   const doc = surfaceDoc(init, await list('tools/list', 'tools'), await list('resources/list', 'resources'), await list('resources/templates/list', 'resourceTemplates'), await list('prompts/list', 'prompts'));
   await client.close(); await server.close();
-  return { form: 'mcp-surface/1', version: String(init.serverInfo?.version ?? ''), sha256: sha256(doc), tools: doc.tools?.length ?? 0, prompts: doc.prompts?.length ?? 0, resources: doc.resources?.length ?? 0 };
+  return { init, doc };
 }
