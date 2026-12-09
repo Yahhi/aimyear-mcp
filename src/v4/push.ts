@@ -124,7 +124,9 @@ export interface LiveContent { sessionId: string; task: string; startedAt: numbe
 export function liveContent(timer: Timer, aimTitle: string | null): LiveContent | null {
   if (!timer.running.length) return null;
   const s = [...timer.running].sort((a, b) => b.started_at.localeCompare(a.started_at))[0];
-  return { sessionId: s.id, task: s.what, startedAt: Math.floor(Date.parse(s.started_at) / 1000), detail: aimTitle ?? '', count: timer.running.length };
+  // A continued session counts from where its clock would have started (rule timer.pause).
+  const clock = Date.parse(s.resumed_at ?? s.started_at) - (s.ran_ms ?? 0);
+  return { sessionId: s.id, task: s.what, startedAt: Math.floor(clock / 1000), detail: aimTitle ?? '', count: timer.running.length };
 }
 
 type LiveEvent = 'start' | 'update' | 'end';

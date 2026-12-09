@@ -80,3 +80,15 @@ test('a paused session is not running: the Lock Screen and the stand-up see noth
   assert.equal(t.running.length, 0);
   assert.equal(t.started_at, null);
 });
+
+test('the Lock Screen counts a continued session from where its clock would have started', async () => {
+  const { liveContent } = await import('../src/v4/push.js');
+  const s = setup({ jev: sureJev() });
+  const st = await s.svc.startWork({ what: 'Write the pilot offer' }) as any;
+  s.setNow(at(30));
+  await s.svc.pauseWork({});
+  s.setNow(at(90));
+  await s.svc.startWork({ session_id: st.session.id });
+  const c = liveContent(await s.store.getTimer(), null)!;
+  assert.equal(c.startedAt, Math.floor(at(60).getTime() / 1000), '30 min already ran, so the clock shows 30:00 at the continue');
+});
