@@ -32,7 +32,7 @@
  */
 import type { Firestore } from 'firebase-admin/firestore';
 import type { StyleSource, StyleDoc } from './styles.js';
-import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Timer, type V4Aim, type V4Settings, type V4Step, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine, type V4AutoPost, type ReviewEmail } from './types.js';
+import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type PausedSession, ranMs, type Timer, type V4Aim, type V4Settings, type V4Step, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine, type V4AutoPost, type ReviewEmail } from './types.js';
 import type { PostRecord, SocialAccount } from '../types.js';
 import type { DevicePatch, V4Device } from './push.js';
 import { openStepsForJudging } from './path.js';
@@ -66,8 +66,12 @@ export interface V4Store {
   getTimer(): Promise<Timer>;
   /** Adds a running session unless one with the same words runs already (then returns it). Atomic. */
   startSession(s: RunningSession, now: string): Promise<{ started: boolean; session: RunningSession }>;
-  /** Removes a running session and saves its entry (or nothing, under the minimum) in one step. false: it no longer runs. */
+  /** Removes a running or paused session and saves its entry (or nothing, under the minimum) in one step. false: it is gone already. */
   stopSession(id: string, entry: Entry | null, now: string): Promise<boolean>;
+  /** Stops the clock of a running session and keeps it as paused (rule timer.pause). null: it does not run. Atomic. */
+  pauseSession(id: string, now: string): Promise<PausedSession | null>;
+  /** Runs a paused session again from now. null: it is not paused. Atomic. */
+  resumeSession(id: string, now: string): Promise<RunningSession | null>;
   getPlan(date: string): Promise<DayPlan | null>;
   savePlan(p: DayPlan): Promise<void>;
   listPlans(from: string, to: string): Promise<DayPlan[]>;
@@ -111,6 +115,32 @@ export interface V4Store {
 }
 
 export const EMPTY_TIMER = (): Timer => ({ running: [], started_at: null, updated_at: '' });
+
+/** The timer without session `id`, running or paused. started_at is when the clock started for what runs now. */
+export function timerWithout(t: Timer, id: string, now: string): Timer {
+  const running = t.running.filter(r => r.id !== id);
+  const paused = (t.paused ?? []).filter(r => r.id !== id);
+  return { running, paused, started_at: running.length ? t.started_at : null, updated_at: now };
+}
+
+/** Session `id` moved from running to paused, with the time it ran so far. null: it does not run. */
+export function pausedTimer(t: Timer, id: string, now: string): { timer: Timer; session: PausedSession } | null {
+  const s = t.running.find(r => r.id === id);
+  if (!s) return null;
+  const session: PausedSession = { ...s, ran_ms: ranMs(s, Date.parse(now)), paused_at: now };
+  delete session.resumed_at;
+  const running = t.running.filter(r => r.id !== id);
+  return { timer: { running, paused: [...(t.paused ?? []), session], started_at: running.length ? t.started_at : null, updated_at: now }, session };
+}
+
+/** Paused session `id` running again from now. null: it is not paused. */
+export function resumedTimer(t: Timer, id: string, now: string): { timer: Timer; session: RunningSession } | null {
+  const p = (t.paused ?? []).find(r => r.id === id);
+  if (!p) return null;
+  const { paused_at: _p, ...rest } = p;
+  const session: RunningSession = { ...rest, resumed_at: now };
+  return { timer: { running: [...t.running, session], paused: (t.paused ?? []).filter(r => r.id !== id), started_at: t.started_at ?? now, updated_at: now }, session };
+}
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const sameWords = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -201,12 +231,32 @@ export class FirestoreV4Store implements V4Store {
     const ref = this.one<Timer>('timer', 'main');
     return this.db.runTransaction(async tx => {
       const t = (await tx.get(ref)).data() ?? EMPTY_TIMER();
-      if (!t.running.some(r => r.id === id)) return false;
-      const running = t.running.filter(r => r.id !== id);
-      tx.set(ref, plain({ running, started_at: running.length ? t.started_at : null, updated_at: now }));
+      const paused = t.paused ?? [];
+      if (!t.running.some(r => r.id === id) && !paused.some(r => r.id === id)) return false;
+      tx.set(ref, plain(timerWithout(t, id, now)));
       // The entry's id is the session's: a retried stop writes the same document once.
       if (entry) tx.set(this.one('entries', entry.id), plain(entry));
       return true;
+    });
+  }
+  async pauseSession(id: string, now: string) {
+    const ref = this.one<Timer>('timer', 'main');
+    return this.db.runTransaction(async tx => {
+      const t = (await tx.get(ref)).data() ?? EMPTY_TIMER();
+      const out = pausedTimer(t, id, now);
+      if (!out) return null;
+      tx.set(ref, plain(out.timer));
+      return out.session;
+    });
+  }
+  async resumeSession(id: string, now: string) {
+    const ref = this.one<Timer>('timer', 'main');
+    return this.db.runTransaction(async tx => {
+      const t = (await tx.get(ref)).data() ?? EMPTY_TIMER();
+      const out = resumedTimer(t, id, now);
+      if (!out) return null;
+      tx.set(ref, plain(out.timer));
+      return out.session;
     });
   }
   async getPlan(date: string) { return ((await this.one<DayPlan>('plans', date).get()).data() ?? null); }

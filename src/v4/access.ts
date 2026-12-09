@@ -11,7 +11,7 @@ const write: Entry = { level: 'auth', why: 'changes the signed-in person\'s data
 export const V4_TOOLS: Record<string, Entry> = {
   get_brief: read, get_review: read,
   add_entry: write, list_entries: read, edit_entry: write, delete_entry: write,
-  start_work: write, stop_work: write,
+  start_work: write, stop_work: write, pause_work: write,
   describe_week: write, describe_day: write,
   get_settings: read, set_settings: write,
   remember: write, recall: read, edit_memory: write, forget: write,

@@ -25,7 +25,7 @@ export const V4_INSTRUCTIONS = `AimYear keeps one person's big aim for the year 
 
 Call get_brief first, at the start of every chat, before anything else, and say its speak line: the aim and its number, what to push first (push the step it names before anything else), the next step of each current stage, what runs, today's entries, and the days toward the aim this week against the weekly target (the number AimYear leads with, not a streak). The verdict (on track, behind, not working) is said only when the person asks how they are doing: get_review, or the verdict field of get_brief.\n\nThe aim and the path: one big aim (set_aim; it asks one question at a time until the aim is countable and within 12 months). The path (get_path / set_path) has up to 3 tracks, each with ordered stages and concrete steps; hard first. Nothing ends silently: a step or stage ends done with a done_note (what came back) or stopped with a stop_reason (edit_step / edit_stage). record_progress records the aim's number when it moves.\n\nThe aim vault: when an idea, a person, a decision or a note about the aim comes up, remember it right away; recall finds it again (\"what did we say to Prisma?\"). Ideas that fit the current stage come back in get_brief: offer to turn one into a step.
 
-The record: an entry is one fact of work that already happened. A move (add_entry without minutes) and a session (start_work → stop_work, or add_entry with minutes) count the same; minutes never add weight. Say what changed, one of: who was contacted, what was made, how many, or what came back ("emailed 3 founders about a pilot; 1 replied"; "built the booking page; nothing came back yet"), not "worked on marketing". One is enough. AimYear's reviewer judges each entry: toward the aim or not, the hard part or not. If the person disagrees, correct it with edit_entry (toward_aim, hard); the correction is kept. Start or stop the timer only when the person asks; recording past work with add_entry is always fine. A session under 2 minutes is an accidental start and is not recorded.
+The record: an entry is one fact of work that already happened. A move (add_entry without minutes) and a session (start_work → stop_work, or add_entry with minutes) count the same; minutes never add weight. Say what changed, one of: who was contacted, what was made, how many, or what came back ("emailed 3 founders about a pilot; 1 replied"; "built the booking page; nothing came back yet"), not "worked on marketing". One is enough. AimYear's reviewer judges each entry: toward the aim or not, the hard part or not. If the person disagrees, correct it with edit_entry (toward_aim, hard); the correction is kept. Start, pause or stop the timer only when the person asks; recording past work with add_entry is always fine. Paused work stays open (get_brief's paused) until it is continued (start_work session_id) or finished (stop_work). A session under 2 minutes is an accidental start and is not recorded.
 
 The day: set_plan with exactly one main step toward the aim (what get_brief says to push first, or the next step of a current stage) and anything else the person likes; routines (set_routines) are added to each matching day by the server; edit_plan_item ticks an item or a routine (ticking is not the record: pass what, or add_entry).
 
@@ -48,7 +48,7 @@ const title = z.string().max(200).optional().describe('only for aim_meeting: who
 type Kind = 'read' | 'write' | 'idempotent' | 'destructive';
 const KINDS: Record<string, Kind> = {
   get_brief: 'read', list_entries: 'read', get_settings: 'read',
-  add_entry: 'write', start_work: 'write', stop_work: 'write',
+  add_entry: 'write', start_work: 'write', stop_work: 'write', pause_work: 'write',
   edit_entry: 'idempotent', set_settings: 'idempotent', describe_week: 'destructive', describe_day: 'idempotent',
   delete_entry: 'destructive',
   get_path: 'read', set_aim: 'idempotent', set_path: 'destructive', edit_step: 'write', edit_stage: 'write', record_progress: 'idempotent',
@@ -137,12 +137,17 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
 
   t('delete_entry', 'Delete one entry that should not be on the record (recorded twice, or by mistake).', { id: z.string().min(1).max(64) }, a => s.deleteEntry(a.id));
 
-  t('start_work', 'Start the timer on a piece of work, only when the person asks. Several sessions can run at once. With tracking set to moves there is no timer.' + REVIEWED, {
-    what: z.string().max(300).describe('what the work is, e.g. "send the pilot offer to 3 companies"'),
+  t('start_work', 'Start the timer on a piece of work, only when the person asks. Several sessions can run at once. With session_id (or the same words) of paused work, it continues that work instead. With tracking set to moves there is no timer.' + REVIEWED, {
+    what: z.string().max(300).optional().describe('what the work is, e.g. "send the pilot offer to 3 companies"; leave out with session_id'),
+    session_id: z.string().max(64).optional().describe('paused work to continue, from get_brief\'s paused'),
     project: z.string().max(80).optional().describe('a plain name for work that is not toward the aim'), area: area.optional(),
   }, a => s.startWork(a));
 
-  t('stop_work', 'Stop a running session, only when the person asks, and record what changed. The session becomes an entry and is reviewed like add_entry; if the review asks for changes, the session keeps running. Under 2 minutes is taken as an accidental start and not recorded.' + REVIEWED, {
+  t('pause_work', 'Pause a running session, only when the person asks ("pause", "a break"). The clock stops and the work stays open, unfinished: start_work with its session_id continues it, stop_work finishes it with what changed. Only the time the clock ran counts.', {
+    session_id: z.string().max(64).optional().describe('which session, from get_brief; needed only when several run'),
+  }, a => s.pauseWork(a));
+
+  t('stop_work', 'Stop a running or paused session, only when the person asks, and record what changed. The session becomes an entry with the minutes its clock ran, reviewed like add_entry; if the review asks for changes, the session keeps running (or stays paused). Under 2 minutes is taken as an accidental start and not recorded.' + REVIEWED, {
     what: z.string().max(1000).describe('what changed: who, how many, what came back'),
     session_id: z.string().optional().describe('which session, from get_brief; needed only when several run'),
     end_at: z.string().optional().describe('when it ended, ISO 8601 with offset, if not now'),

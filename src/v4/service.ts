@@ -14,7 +14,7 @@ import { weekFacts, weekSentence } from './days.js';
 import { reasoned, type ProCheck, type ReasonedResult } from './pro-line.js';
 import { resolveStyle, type StyleSource } from './styles.js';
 import type { V4Store } from './store.js';
-import { isOpen, WEEKDAYS, type Area, type DayLevel, type DayShape, type Entry, type Path, type Progress, type ShapeBlock, type Stage, type Status, type Step, type Tracking, type V4Aim, type V4Settings, type VaultItem, type VaultKind, type IdeaStatus, type Verdict, type Weekday, type Onboarding } from './types.js';
+import { isOpen, ranMs, WEEKDAYS, type Area, type PausedSession, type RunningSession, type DayLevel, type DayShape, type Entry, type Path, type Progress, type ShapeBlock, type Stage, type Status, type Step, type Tracking, type V4Aim, type V4Settings, type VaultItem, type VaultKind, type IdeaStatus, type Verdict, type Weekday, type Onboarding } from './types.js';
 import { factsSentence, firstWeekOf, firstWeekSentence, judge, periodFacts, periodRange, type Facts, type FirstWeek, type Label, type Period } from './review.js';
 
 /** Period all reads entries from here: older than any AimYear record. */
@@ -271,9 +271,22 @@ export class V4Service {
 
   // ---------- the timer ----------
 
-  async startWork(a: { what: string; project?: string | null; area?: Area | null }): Promise<Reply> {
+  async startWork(a: { what?: string; session_id?: string; project?: string | null; area?: Area | null }): Promise<Reply> {
+    // Continue paused work (rule timer.pause): by its id, or by the same words.
+    const paused = (await this.store.getTimer()).paused ?? [];
+    const again = a.session_id ? paused.find(p => p.id === a.session_id) : a.what ? paused.find(p => normWhat(p.what).toLowerCase() === normWhat(a.what!).toLowerCase()) : undefined;
+    if (again) return this.continueWork(again);
+    if (a.session_id) {
+      const e = await this.store.getEntry(a.session_id);
+      if (e) return refused(`"${e.what}" was finished and recorded already; start_work with new words starts new work.`, { code: 'not_paused' });
+      const t = await this.store.getTimer();
+      const runs = t.running.find(r => r.id === a.session_id);
+      if (runs) return done(`"${runs.what}" is already running.`, { session: runs, running: t.running });
+      return refused(`No paused session ${a.session_id}. get_brief lists what is paused.`, { code: 'not_paused' });
+    }
+    if (!a.what) return needsChanges([{ field: 'what', problem: 'Say what the work is, or pass session_id to continue paused work.', example: 'send the pilot offer to 3 companies' }]);
     const ctx = await this.context();
-    const r = await this.gate.review(startSpec(this.rules, { tracking: ctx.settings.tracking }), { what: a.what, project: a.project ?? null, area: a.area ?? null }, ctx);
+    const r = await this.gate.review(startSpec(this.rules, { tracking: ctx.settings.tracking }), { what: a.what!, project: a.project ?? null, area: a.area ?? null }, ctx);
     if (!r.ok) return r.reply;
     const nowIso = this.now().toISOString();
     const s = { id: randomUUID().slice(0, 12), what: r.fields.what, started_at: nowIso, project: r.fields.project, area: r.fields.area };
@@ -285,10 +298,43 @@ export class V4Service {
     return done(`Started: "${s.what}".${others ? ` ${others} other session${others === 1 ? '' : 's'} running too.` : ''} When it ends, stop_work with what changed.`, { session: s, running: timer.running }, r.reviewed_by);
   }
 
+  private async continueWork(p: PausedSession): Promise<Reply> {
+    const nowIso = this.now().toISOString();
+    const s = await this.store.resumeSession(p.id, nowIso);
+    if (!s) return refused(`"${p.what}" is no longer paused.`, { code: 'not_paused' });
+    await this.afterTimer();
+    const timer = await this.store.getTimer();
+    const quiet = (await this.settings()).tracking !== 'time';
+    const so = quiet ? '' : ` (${Math.round(p.ran_ms / 60_000)} min so far)`;
+    return done(`Continued: "${s.what}"${so}. When it ends, stop_work with what changed.`, { session: s, continued: true, running: timer.running });
+  }
+
+  /** Rule timer.pause: the clock stops, the work stays open until it is continued or finished. */
+  async pauseWork(a: { session_id?: string }): Promise<Reply> {
+    const timer = await this.store.getTimer();
+    let s: RunningSession | undefined = a.session_id ? timer.running.find(r => r.id === a.session_id) : undefined;
+    if (a.session_id && !s) {
+      if ((timer.paused ?? []).some(p => p.id === a.session_id)) return done('It is paused already.', { paused: timer.paused });
+      return refused(`No running session ${a.session_id}.${timer.running.length ? ' get_brief lists what runs.' : ' Nothing runs now.'}`, { code: 'not_running' });
+    }
+    if (!s) {
+      if (!timer.running.length) return refused('Nothing runs now, so there is nothing to pause.', { code: 'not_running' });
+      if (timer.running.length > 1) return needsChanges([{ field: 'session_id', problem: `${timer.running.length} sessions run; say which one pauses.`, example: timer.running.map(r => `${r.id} ("${r.what}")`).join(', ') }]);
+      s = timer.running[0];
+    }
+    const p = await this.store.pauseSession(s.id, this.now().toISOString());
+    if (!p) return refused(`"${s.what}" no longer runs.`, { code: 'not_running' });
+    await this.afterTimer();
+    const quiet = (await this.settings()).tracking !== 'time';
+    const so = quiet ? '' : ` after ${Math.round(p.ran_ms / 60_000)} min`;
+    return done(`Paused "${p.what}"${so}. It waits, unfinished: start_work with session_id ${p.id} continues it; stop_work with what changed finishes it.`, { paused: p });
+  }
+
   async stopWork(a: { session_id?: string; what: string; end_at?: string }): Promise<Reply> {
     const ctx = await this.context();
     const timer = await this.store.getTimer();
-    let s = a.session_id ? timer.running.find(r => r.id === a.session_id) : undefined;
+    const paused = timer.paused ?? [];
+    let s: RunningSession | PausedSession | undefined = a.session_id ? timer.running.find(r => r.id === a.session_id) ?? paused.find(r => r.id === a.session_id) : undefined;
     if (a.session_id && !s) {
       // A retried stop: the entry already carries the session's id.
       const e = await this.store.getEntry(a.session_id);
@@ -296,18 +342,23 @@ export class V4Service {
       return refused(`No running session ${a.session_id}.${timer.running.length ? ' get_brief lists what runs.' : ' Nothing runs now.'}`, { code: 'not_running' });
     }
     if (!s) {
-      if (!timer.running.length) return refused('Nothing runs now. To record work that had no timer, use add_entry.', { code: 'not_running', belongs: 'add_entry' });
-      if (timer.running.length > 1) return needsChanges([{ field: 'session_id', problem: `${timer.running.length} sessions run; say which one stops.`, example: timer.running.map(r => `${r.id} ("${r.what}")`).join(', ') }]);
-      s = timer.running[0];
+      // What runs first; with nothing running, the one paused piece of work (finishing it).
+      const open = timer.running.length ? timer.running : paused;
+      if (!open.length) return refused('Nothing runs now. To record work that had no timer, use add_entry.', { code: 'not_running', belongs: 'add_entry' });
+      if (open.length > 1) return needsChanges([{ field: 'session_id', problem: `${open.length} sessions ${timer.running.length ? 'run' : 'are paused'}; say which one stops.`, example: open.map(r => `${r.id} ("${r.what}")`).join(', ') }]);
+      s = open[0];
     }
+    const isPaused = 'paused_at' in s && !!s.paused_at;
     const nowMs = this.now().getTime();
-    let end = nowMs;
-    if (a.end_at !== undefined) {
+    let end = isPaused ? Date.parse((s as PausedSession).paused_at) : nowMs;
+    if (a.end_at !== undefined && !isPaused) {
       const t = Date.parse(a.end_at);
-      if (!Number.isFinite(t) || t < Date.parse(s.started_at)) return needsChanges([{ field: 'end_at', problem: 'end_at is an ISO time after the session started, or left out for now.', example: new Date(nowMs).toISOString() }]);
+      const from = Date.parse(s.resumed_at ?? s.started_at);
+      if (!Number.isFinite(t) || t < from) return needsChanges([{ field: 'end_at', problem: `end_at is an ISO time after the session ${s.resumed_at ? 'was continued' : 'started'}, or left out for now.`, example: new Date(nowMs).toISOString() }]);
       end = Math.min(t, nowMs);
     }
-    const minutes = Math.round((end - Date.parse(s.started_at)) / 60_000);
+    // Only the time the clock ran: a paused stretch is not work (rule timer.pause).
+    const minutes = Math.round(ranMs(s, end) / 60_000);
     const nowIso = new Date(nowMs).toISOString();
     if (minutes < this.rules.settings.min_session_minutes) {
       // Rule entry.minutes: an accidental start, not a fact of work, so nothing is stored.
@@ -320,7 +371,7 @@ export class V4Service {
     const r = await this.gate.review(entrySpec(this.rules, { tool: 'stop_work', tracking: ctx.settings.tracking, sameDay, now: this.now() }), draft, ctx);
     if (!r.ok) {
       // Not saved: the session keeps running until a stop passes.
-      return { ...r.reply, speak: `${r.reply.speak} The session keeps running until it is stopped with what changed.` } as Reply;
+      return { ...r.reply, speak: `${r.reply.speak} The session ${isPaused ? 'stays paused' : 'keeps running'} until it is stopped with what changed.` } as Reply;
     }
     if (r.fields.minutes === null) r.fields.ended_at = null;
     const entry = this.entryFrom(s.id, r.fields, r.judged_by, r.judged_by === 'code' && !ctx.aim ? 'No aim set yet, so nothing counts toward it.' : r.rationale);
@@ -922,7 +973,8 @@ export class V4Service {
     const quiet = s.tracking !== 'time';
     const weekday = WEEKDAYS[isoWeekday(today) - 1];
     const usual = (weekShape?.blocks ?? []).filter(b => b.days.includes(weekday)).map(({ days: _d, ...b }) => b);
-    const running = timer.running.map(r => ({ ...r, ...(quiet ? {} : { minutes_so_far: Math.max(0, Math.round((now.getTime() - Date.parse(r.started_at)) / 60_000)) }) }));
+    const running = timer.running.map(r => ({ ...r, ...(quiet ? {} : { minutes_so_far: Math.round(ranMs(r, now.getTime()) / 60_000) }) }));
+    const paused = (timer.paused ?? []).map(r => ({ ...r, ...(quiet ? {} : { minutes_so_far: Math.round(r.ran_ms / 60_000) }) }));
     const verdict = await this.verdict(s, today, false);
     const fw = await this.freeWeekInfo();
     const plan = await new V4Plans(this).dayView(today);
@@ -935,6 +987,7 @@ export class V4Service {
       plan.main ? `Today's main step: "${plan.main.title}"${plan.main.done ? ' (done)' : ''}.` : aim ? 'No main step planned for today: set_plan with one.' : '',
       routinesOpen.length ? `Routines today: ${routinesOpen.map(r => `"${r.title}"`).join(', ')}.` : '',
       running.length ? `Running: ${running.map(r => `"${r.what}"`).join(', ')}.` : 'Nothing runs now.',
+      paused.length ? `Paused, unfinished: ${paused.map(r => `"${r.what}"${quiet ? '' : ` (${r.minutes_so_far} min so far)`}`).join(', ')}: continue with start_work session_id, or finish with stop_work and what changed.` : '',
       `Today: ${todayEntries.length} entr${todayEntries.length === 1 ? 'y' : 'ies'}${todayEntries.length ? `, ${aimToday} toward the aim` : ''}.`,
       weekSentence(week),
       // The verdict's label and words only when the person asks (docs/app-data.md, 2026-12-09): here, what to push first.
@@ -949,6 +1002,7 @@ export class V4Service {
       plan: { main: plan.main, items: plan.items, routines: plan.routines },
       ideas_now: ideasNow.map(v => ({ id: v.id, text: v.text, stage: v.stage, fit: v.fit })),
       running,
+      paused,
       today_entries: todayEntries.map(e => view(e, quiet)),
       week,
       shape: { usual_today: usual, today: dayShape ? { level: dayShape.level, blocks: dayShape.blocks } : null, week_described: !!weekShape },

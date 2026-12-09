@@ -167,9 +167,21 @@ export interface Entry {
 }
 
 /** A session that runs now (in the timer doc until it is stopped). */
-export interface RunningSession { id: string; what: string; started_at: string; project: string | null; area: Area | null }
+/**
+ * A session that runs. A session that was paused and continued keeps its first started_at;
+ * ran_ms is the time it ran before it was continued at resumed_at (rule timer.pause).
+ */
+export interface RunningSession { id: string; what: string; started_at: string; project: string | null; area: Area | null; ran_ms?: number; resumed_at?: string }
+/** A paused session: the clock stopped at paused_at after ran_ms of work; it waits to be continued or finished. */
+export interface PausedSession extends RunningSession { paused_at: string; ran_ms: number }
+
+/** Milliseconds a session has run by `end` (only the time the clock ran). */
+export function ranMs(s: RunningSession | PausedSession, end: number): number {
+  if ('paused_at' in s && s.paused_at) return s.ran_ms;
+  return (s.ran_ms ?? 0) + Math.max(0, end - Date.parse(s.resumed_at ?? s.started_at));
+}
 /** v4/.../users/{uid}/timer/main */
-export interface Timer { running: RunningSession[]; started_at: string | null; updated_at: string }
+export interface Timer { running: RunningSession[]; paused?: PausedSession[]; started_at: string | null; updated_at: string }
 
 export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 export type Weekday = (typeof WEEKDAYS)[number];

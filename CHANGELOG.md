@@ -2,6 +2,17 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.19.0 (v4): pause work (rule timer.pause, her ask 2026-12-09).
+- **New tool `pause_work`** stops a session's clock and keeps the work open, unfinished.
+  `get_brief` lists it under `paused` (with `minutes_so_far`) and says so in `speak`.
+- **`start_work` continues paused work** with its `session_id`, or with the same words; `what`
+  is optional when `session_id` is given.
+- **`stop_work` finishes running or paused work.** The entry starts when the work first
+  started and has only the minutes the clock ran. With nothing running and one paused
+  piece of work, `stop_work` without `session_id` finishes it.
+- A paused session is not running: no Live Activity, no Android timer, no stand-up.
+- Rules 2026-12-09.1 (adds timer.pause).
+
 0.18.3 (v4): the verdict only when asked (docs/app-data.md, decided 2026-12-09).
 - **`get_brief`'s `speak` no longer says the verdict** (on track, behind, not working) or its
   words: it says what to push first and why ("Push first: "X". It is the hard part."). The

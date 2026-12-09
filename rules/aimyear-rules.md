@@ -1,5 +1,5 @@
 ---
-version: 2026-12-08.3
+version: 2026-12-09.1
 jev_min_confidence: 0.85
 min_session_minutes: 2
 max_entry_minutes: 960
@@ -421,6 +421,16 @@ when: entry
 
 Stopping work says what changed, in the words of rule entry.concrete. The stopped session
 becomes an entry and passes the same review.
+
+### timer.pause
+level: code
+adjustable: no
+when: entry
+
+Paused work stops its clock and stays open, unfinished, until it is continued or finished.
+Only the minutes the clock ran count; a paused stretch is not work. Finishing paused work
+says what changed, like any stop, and records one entry from when it first started. Paused
+work never closes by itself.
 
 ### timer.moves_only
 level: code

@@ -7,7 +7,7 @@ import { MemoryGateLog } from '../src/v4/gate/log.js';
 import type { GateCache } from '../src/v4/gate/cache.js';
 import { rules } from '../src/v4/rules.js';
 import { V4Service, type ServiceDeps } from '../src/v4/service.js';
-import { EMPTY_TIMER, type V4Store } from '../src/v4/store.js';
+import { EMPTY_TIMER, pausedTimer, resumedTimer, timerWithout, type V4Store } from '../src/v4/store.js';
 import { EMPTY_PATH, type DayShape, type Entry, type Path, type Progress, type RunningSession, type Step, type Timer, type V4Aim, type V4Settings, type VaultItem, type Verdict, type WeekShape, type DayPlan, type Routine, type V4AutoPost, type ReviewEmail } from '../src/v4/types.js';
 import type { PostRecord, SocialAccount } from '../src/types.js';
 import { openStepsForJudging } from '../src/v4/path.js';
@@ -84,12 +84,23 @@ export class MemoryV4Store implements V4Store {
     return { started: true, session: s };
   }
   async stopSession(id: string, entry: Entry | null, now: string) {
-    if (!this.timer.running.some(r => r.id === id)) return false;
-    const running = this.timer.running.filter(r => r.id !== id);
-    this.timer = { running, started_at: running.length ? this.timer.started_at : null, updated_at: now };
+    if (!this.timer.running.some(r => r.id === id) && !(this.timer.paused ?? []).some(r => r.id === id)) return false;
+    this.timer = timerWithout(this.timer, id, now);
     if (entry) this.entries.set(entry.id, structuredClone(entry));
     this.writes++;
     return true;
+  }
+  async pauseSession(id: string, now: string) {
+    const out = pausedTimer(this.timer, id, now);
+    if (!out) return null;
+    this.timer = structuredClone(out.timer); this.writes++;
+    return structuredClone(out.session);
+  }
+  async resumeSession(id: string, now: string) {
+    const out = resumedTimer(this.timer, id, now);
+    if (!out) return null;
+    this.timer = structuredClone(out.timer); this.writes++;
+    return structuredClone(out.session);
   }
   async getPlan(date: string) { const p = this.plans.get(date); return p ? structuredClone(p) : null; }
   async savePlan(p: DayPlan) { this.plans.set(p.date, structuredClone(p)); this.writes++; }

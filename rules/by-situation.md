@@ -1,7 +1,7 @@
 # AimYear rules, by situation
 
 Generated from rules/aimyear-rules.md by `npm run rules-doc`. Do not edit: change the rules file
-and run it again. Rules version 2026-12-08.3.
+and run it again. Rules version 2026-12-09.1.
 
 The reviewer reads the rules progressively. Claude Haiku, which judges most writes, receives
 the rules of the write's situation in full (a rule's `when:` line says which situations it is
@@ -12,20 +12,20 @@ notes below each heading).
 
 | Situation | Tools | Rules in full | Other rules listed | Size (whole file = 100%) |
 |---|---|---|---|---|
-| Recording work (`entry`) | add_entry, stop_work, start_work, edit_entry | 19 | 37 | 54% |
-| Setting the aim (`aim`) | set_aim | 9 | 47 | 42% |
-| The path, its stages and steps (`path`) | set_path, edit_step, edit_stage; the proposal that replaces a stopped step | 15 | 41 | 50% |
-| Recording a number (`progress`) | record_progress | 5 | 51 | 37% |
-| The aim vault (`vault`) | remember, edit_memory; placing an idea; cleaning a spoken idea | 9 | 47 | 42% |
-| The day plan (`plan`) | set_plan | 8 | 48 | 40% |
-| Routines (`routines`) | set_routines | 5 | 51 | 40% |
-| The week's shape (`shape`) | describe_week, describe_day | 6 | 50 | 37% |
-| Settings (`settings`) | set_settings | 8 | 48 | 39% |
-| The review and what to push first (`verdict`) | get_review, the verdict in get_brief | 20 | 36 | 55% |
+| Recording work (`entry`) | add_entry, stop_work, start_work, edit_entry | 20 | 37 | 55% |
+| Setting the aim (`aim`) | set_aim | 9 | 48 | 42% |
+| The path, its stages and steps (`path`) | set_path, edit_step, edit_stage; the proposal that replaces a stopped step | 15 | 42 | 50% |
+| Recording a number (`progress`) | record_progress | 5 | 52 | 37% |
+| The aim vault (`vault`) | remember, edit_memory; placing an idea; cleaning a spoken idea | 9 | 48 | 41% |
+| The day plan (`plan`) | set_plan | 8 | 49 | 40% |
+| Routines (`routines`) | set_routines | 5 | 52 | 40% |
+| The week's shape (`shape`) | describe_week, describe_day | 6 | 51 | 37% |
+| Settings (`settings`) | set_settings | 8 | 49 | 39% |
+| The review and what to push first (`verdict`) | get_review, the verdict in get_brief | 20 | 37 | 55% |
 
 # Recording work (`entry`)
 
-Tools: add_entry, stop_work, start_work, edit_entry. In full: method.hard_first, method.honest_record, method.thematic, method.facts_over_hours, entry.fact, entry.not_future, entry.minutes, entry.length, entry.duplicate, entry.concrete, entry.toward_aim, entry.hard, entry.step, entry.correction, timer.asked_only, timer.stop_says_what_changed, timer.moves_only, answer.envelope, answer.no_invented_facts.
+Tools: add_entry, stop_work, start_work, edit_entry. In full: method.hard_first, method.honest_record, method.thematic, method.facts_over_hours, entry.fact, entry.not_future, entry.minutes, entry.length, entry.duplicate, entry.concrete, entry.toward_aim, entry.hard, entry.step, entry.correction, timer.asked_only, timer.stop_says_what_changed, timer.pause, timer.moves_only, answer.envelope, answer.no_invented_facts.
 
 Situation notes the code adds when they hold:
 
@@ -178,6 +178,15 @@ adjustable: no
 
 Stopping work says what changed, in the words of rule entry.concrete. The stopped session
 becomes an entry and passes the same review.
+
+#### timer.pause
+level: code
+adjustable: no
+
+Paused work stops its clock and stays open, unfinished, until it is continued or finished.
+Only the minutes the clock ran count; a paused stretch is not work. Finishing paused work
+says what changed, like any stop, and records one entry from when it first started. Paused
+work never closes by itself.
 
 #### timer.moves_only
 level: code
@@ -372,6 +381,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - entry.correction: The person's AI can correct the model's judgement of an entry (toward the aim, hard, which step).
 - timer.asked_only: The timer starts and stops only when the person asks.
 - timer.stop_says_what_changed: Stopping work says what changed, in the words of rule entry.concrete.
+- timer.pause: Paused work stops its clock and stays open, unfinished, until it is continued or finished.
 - timer.moves_only: With tracking set to `moves`, there is no timer: start_work refuses and points to add_entry without minutes.
 - shape.busy_has_no_title: The week's shape and a day's changes store busy time, free blocks and meetings toward the aim.
 - shape.aim_meeting: The meeting itself moves the aim: a call with a prospect, customer, partner, investor, recruiter or anyone the aim depends on.
@@ -560,6 +570,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - entry.correction: The person's AI can correct the model's judgement of an entry (toward the aim, hard, which step).
 - timer.asked_only: The timer starts and stops only when the person asks.
 - timer.stop_says_what_changed: Stopping work says what changed, in the words of rule entry.concrete.
+- timer.pause: Paused work stops its clock and stays open, unfinished, until it is continued or finished.
 - timer.moves_only: With tracking set to `moves`, there is no timer: start_work refuses and points to add_entry without minutes.
 - shape.busy_has_no_title: The week's shape and a day's changes store busy time, free blocks and meetings toward the aim.
 - shape.aim_meeting: The meeting itself moves the aim: a call with a prospect, customer, partner, investor, recruiter or anyone the aim depends on.
@@ -668,6 +679,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - entry.correction: The person's AI can correct the model's judgement of an entry (toward the aim, hard, which step).
 - timer.asked_only: The timer starts and stops only when the person asks.
 - timer.stop_says_what_changed: Stopping work says what changed, in the words of rule entry.concrete.
+- timer.pause: Paused work stops its clock and stays open, unfinished, until it is continued or finished.
 - timer.moves_only: With tracking set to `moves`, there is no timer: start_work refuses and points to add_entry without minutes.
 - shape.busy_has_no_title: The week's shape and a day's changes store busy time, free blocks and meetings toward the aim.
 - shape.aim_meeting: The meeting itself moves the aim: a call with a prospect, customer, partner, investor, recruiter or anyone the aim depends on.
@@ -812,6 +824,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - entry.correction: The person's AI can correct the model's judgement of an entry (toward the aim, hard, which step).
 - timer.asked_only: The timer starts and stops only when the person asks.
 - timer.stop_says_what_changed: Stopping work says what changed, in the words of rule entry.concrete.
+- timer.pause: Paused work stops its clock and stays open, unfinished, until it is continued or finished.
 - timer.moves_only: With tracking set to `moves`, there is no timer: start_work refuses and points to add_entry without minutes.
 - shape.busy_has_no_title: The week's shape and a day's changes store busy time, free blocks and meetings toward the aim.
 - shape.aim_meeting: The meeting itself moves the aim: a call with a prospect, customer, partner, investor, recruiter or anyone the aim depends on.
@@ -946,6 +959,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - entry.correction: The person's AI can correct the model's judgement of an entry (toward the aim, hard, which step).
 - timer.asked_only: The timer starts and stops only when the person asks.
 - timer.stop_says_what_changed: Stopping work says what changed, in the words of rule entry.concrete.
+- timer.pause: Paused work stops its clock and stays open, unfinished, until it is continued or finished.
 - timer.moves_only: With tracking set to `moves`, there is no timer: start_work refuses and points to add_entry without minutes.
 - shape.busy_has_no_title: The week's shape and a day's changes store busy time, free blocks and meetings toward the aim.
 - shape.aim_meeting: The meeting itself moves the aim: a call with a prospect, customer, partner, investor, recruiter or anyone the aim depends on.
@@ -1067,6 +1081,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - entry.correction: The person's AI can correct the model's judgement of an entry (toward the aim, hard, which step).
 - timer.asked_only: The timer starts and stops only when the person asks.
 - timer.stop_says_what_changed: Stopping work says what changed, in the words of rule entry.concrete.
+- timer.pause: Paused work stops its clock and stays open, unfinished, until it is continued or finished.
 - timer.moves_only: With tracking set to `moves`, there is no timer: start_work refuses and points to add_entry without minutes.
 - shape.busy_has_no_title: The week's shape and a day's changes store busy time, free blocks and meetings toward the aim.
 - shape.aim_meeting: The meeting itself moves the aim: a call with a prospect, customer, partner, investor, recruiter or anyone the aim depends on.
@@ -1185,6 +1200,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - entry.correction: The person's AI can correct the model's judgement of an entry (toward the aim, hard, which step).
 - timer.asked_only: The timer starts and stops only when the person asks.
 - timer.stop_says_what_changed: Stopping work says what changed, in the words of rule entry.concrete.
+- timer.pause: Paused work stops its clock and stays open, unfinished, until it is continued or finished.
 - timer.moves_only: With tracking set to `moves`, there is no timer: start_work refuses and points to add_entry without minutes.
 - settings.timezone: The timezone is an IANA name, such as Europe/Madrid.
 - settings.weekly_target: The weekly target is a whole number of days, from `weekly_target_min` to `weekly_target_max`.
@@ -1317,6 +1333,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - entry.correction: The person's AI can correct the model's judgement of an entry (toward the aim, hard, which step).
 - timer.asked_only: The timer starts and stops only when the person asks.
 - timer.stop_says_what_changed: Stopping work says what changed, in the words of rule entry.concrete.
+- timer.pause: Paused work stops its clock and stays open, unfinished, until it is continued or finished.
 - timer.moves_only: With tracking set to `moves`, there is no timer: start_work refuses and points to add_entry without minutes.
 - shape.busy_has_no_title: The week's shape and a day's changes store busy time, free blocks and meetings toward the aim.
 - shape.aim_meeting: The meeting itself moves the aim: a call with a prospect, customer, partner, investor, recruiter or anyone the aim depends on.
@@ -1576,6 +1593,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - entry.correction: The person's AI can correct the model's judgement of an entry (toward the aim, hard, which step).
 - timer.asked_only: The timer starts and stops only when the person asks.
 - timer.stop_says_what_changed: Stopping work says what changed, in the words of rule entry.concrete.
+- timer.pause: Paused work stops its clock and stays open, unfinished, until it is continued or finished.
 - timer.moves_only: With tracking set to `moves`, there is no timer: start_work refuses and points to add_entry without minutes.
 - shape.busy_has_no_title: The week's shape and a day's changes store busy time, free blocks and meetings toward the aim.
 - shape.aim_meeting: The meeting itself moves the aim: a call with a prospect, customer, partner, investor, recruiter or anyone the aim depends on.

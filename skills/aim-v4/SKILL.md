@@ -73,7 +73,9 @@ true, speak in words, moves and days, never minutes or percentages.
 | `/aim check <item>` | `edit_plan_item` done (with `what` to record what changed); a routine is ticked the same way, `level: minimum` on a bad day. |
 | `/aim routines` | `get_routines`; change them with `set_routines`. |
 | `/aim focus <task>` | `start_work`, only when the user asks. |
-| `/aim stop` / `/aim pause` | `stop_work` with what changed. If it comes back `needs_changes`, the session keeps running: ask the user what changed. |
+| `/aim pause` | `pause_work`: the clock stops, the work stays open and unfinished. Say how long it ran. |
+| `/aim continue` | `start_work` with the paused session's `session_id` (get_brief's `paused`). |
+| `/aim stop` / `/aim done` | `stop_work` with what changed, for running or paused work. If it comes back `needs_changes`, the session keeps running (or stays paused): ask the user what changed. |
 | `/aim move <what>` / `/aim log <minutes> <what>` | `add_entry`, without or with minutes. Past work is always fine to record. |
 | `/aim fix` | `list_entries` for the id, then `edit_entry` or `delete_entry`. To overrule AimYear's judgement, `edit_entry` with `toward_aim` / `hard`: the user's correction is kept. |
 | `/aim remember <...>` | `remember`: an idea, a person, a decision or a note about the aim. Off-topic things are redirected. |
