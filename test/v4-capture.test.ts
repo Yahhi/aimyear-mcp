@@ -19,6 +19,12 @@ test('clean: misheard words fixed by Haiku from the aim and path; nothing saved;
   const r = await new V4Capture(s.svc, speech).clean('call the founders of prisma');
   assert.deepEqual([r.text, r.changed, r.cleaned], ['call the founders of Prisma', true, true]);
   assert.equal((reviewer.calls[0].input as any).context.aim.title, '15 paying customers for AimYear Pro');
+  // The finish sheet sends what the words are about; the routines name the communities.
+  s.store.routines = [{ id: 'cc', title: 'r/ClaudeCode: 1 comment', minimum: null, days: [1, 2, 3, 4, 5], per_week: null, area: null, toward_aim: true }];
+  await new V4Capture(s.svc, speech).clean('posted in cloud code', undefined, 'Reply on Reddit and Product Hunt');
+  const sent = reviewer.calls.at(-1)!.input as any;
+  assert.deepEqual([sent.about, sent.context.routines], ['Reply on Reddit and Product Hunt', ['r/ClaudeCode: 1 comment']]);
+  assert.match(reviewer.calls.at(-1)!.system, /second language/);
   assert.equal(s.store.vault.size, 0, 'nothing saved');
   const wild = setup({ jev: sureJev(), reviewer: new FakeReviewer({ haiku: () => ({ text: 'x'.repeat(500) }) }) });
   assert.equal((await new V4Capture(wild.svc, speech).clean('call the founders of prisma')).cleaned, false);

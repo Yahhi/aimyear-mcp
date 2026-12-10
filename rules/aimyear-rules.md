@@ -1,5 +1,5 @@
 ---
-version: 2026-12-09.1
+version: 2026-12-10.1
 jev_min_confidence: 0.85
 min_session_minutes: 2
 max_entry_minutes: 960
@@ -298,6 +298,11 @@ aim is recorded as entries.
 A routine that does not feed the aim (paid work for a client, a workout, family time) is still
 saved, with its area: the answer is no, and the routine stays in the day's plan. Never refuse or
 redirect a routine for not moving the aim; refuse only a routine that is not a repeated action.
+
+When work is recorded (add_entry, stop_work), the routines of that day that are still open and
+that the work did are ticked with it: "commented on two r/ClaudeCode posts" ticks the
+r/ClaudeCode routine, full or its minimum. A routine the entry does not mention stays open;
+the person can still tick or untick any routine by hand (edit_plan_item).
 
 ## The record
 

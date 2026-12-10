@@ -1,7 +1,8 @@
 /**
  * Spoken ideas from the app (ported from the idea-treasury branch: src/ideas/service.ts,
  * speechStatus / transcribe / clean). The app records, the server recognizes the words
- * (src/v4/speech.ts) and fixes misheard ones from the person's aim, path and earlier ideas;
+ * (src/v4/speech.ts) and fixes misheard ones and broken sentences from the person's aim, path,
+ * routines and earlier ideas;
  * nothing is saved here: the app saves what the person confirms (remember).
  *
  * The cleanup runs on Haiku through Gate.reason (logged as reasoned:clean). A missing or
@@ -15,9 +16,9 @@ import { isOpen } from './types.js';
 
 export class CaptureError extends Error { readonly code = 'bad_request'; }
 
-const CLEAN_TASK = `Speech recognition turned a person's spoken idea into text, and it may have misheard words: names of their products and projects, tools, jargon, or words that sound alike. "context" has their aim, their path and earlier ideas.
-Fix only what was misheard, so the text says what they meant. Keep their words, their language and their meaning. Do not translate, summarize, shorten, explain or improve the style, and add nothing they did not say. Add punctuation and capital letters where they are missing.
-If nothing seems misheard, return the text as it is. Answer {"text": "..."}.`;
+const CLEAN_TASK = `Speech recognition turned what a person said into text: an idea, or what they did and what came back. They often speak English as a second language, so the recognizer mishears words, most of all names of their products, projects, tools and communities ("cloud code" is Claude Code, "are slash MCP" is r/mcp), and their sentences can come out broken. "context" has their aim, their path, their routines and earlier ideas; "about", when given, is the work or step this text is about. Use them to tell what was meant.
+Rewrite it as the person meant it: fix misheard words and names, and make each sentence correct and easy to read (grammar, word order, articles, punctuation, capital letters). Keep their meaning, every fact, number and name, their first person and their language. Do not translate, summarize, explain, or add anything they did not say. A word you cannot place stays as it was said.
+Answer {"text": "..."}.`;
 const CLEAN_SCHEMA = { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } };
 
 export class V4Capture {
@@ -36,28 +37,33 @@ export class V4Capture {
     return { text, speak: text ? 'Recognized.' : 'No words were heard. Try again, closer to the microphone, or type it.' };
   }
 
-  /** POST /ideas/clean: misheard words fixed from the aim, the path and earlier ideas. Nothing is saved. */
-  async clean(text: string, language?: string) {
+  /**
+   * POST /ideas/clean: misheard words and broken sentences fixed from the aim, the path, the
+   * routines and earlier ideas, and from [about] (the work or step the words are about: the
+   * app's finish sheet sends the session's title). Nothing is saved.
+   */
+  async clean(text: string, language?: string, about?: string) {
     const said = (text ?? '').trim();
     if (!said) throw new CaptureError('Nothing to clean: the text is empty.');
     if (said.length > VAULT_TEXT_MAX) throw new CaptureError(`An idea is at most ${VAULT_TEXT_MAX} characters.`);
     const k = this.svc.kit();
-    const as = (t: string, changed: boolean, cleaned: boolean) => ({ text: t, changed, cleaned, speak: changed ? 'Fixed a few words that were misheard. Check, then save.' : 'Check the words, then save.' });
+    const as = (t: string, changed: boolean, cleaned: boolean) => ({ text: t, changed, cleaned, speak: changed ? 'Fixed misheard words and the sentences. Check, then save.' : 'Check the words, then save.' });
     if (!k.gate.hasReviewer) return as(said, false, false);
-    const [aim, path, vault] = await Promise.all([k.store.getAim(), k.store.getPath(), k.store.listVault()]);
+    const [aim, path, vault, routines] = await Promise.all([k.store.getAim(), k.store.getPath(), k.store.listVault(), k.store.getRoutines()]);
     const context = {
       aim: aim ? { title: aim.title, metric: aim.metric ?? null, why: aim.why ?? '' } : null,
       tracks: path.tracks.map(t => t.title),
       stages: path.stages.filter(s => isOpen(s.status)).map(s => ({ title: s.title, current: currentStages(path).some(c => c.id === s.id), steps: stepsOf(path, s.id).slice(0, 8).map(x => x.title) })),
+      routines: routines.map(r => r.title),
       ideas: vault.filter(v => v.kind !== 'note').sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 20).map(v => v.text.slice(0, 300)),
     };
     const out = await k.gate.reason({
       uid: k.store.uid, tool: 'ideas/clean', what: 'clean', tier: 'haiku', task: CLEAN_TASK,
-      input: { context, language: language ?? null, recognized: said }, schema: CLEAN_SCHEMA,
+      input: { context, about: about?.trim().slice(0, 300) || null, language: language ?? null, recognized: said }, schema: CLEAN_SCHEMA,
       parse: j => (j && typeof (j as { text?: unknown }).text === 'string' ? (j as { text: string }).text : null),
     });
     const cleaned = (out ?? '').trim();
-    // Same idea, other words fixed: never much shorter or longer than what was said.
+    // The same words, corrected: never much shorter or longer than what was said.
     const plausible = cleaned && cleaned.length <= said.length * 1.6 + 40 && cleaned.length >= said.length * 0.5;
     if (!plausible) return as(said, false, false);
     return as(cleaned, cleaned !== said, true);

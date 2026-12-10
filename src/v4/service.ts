@@ -19,7 +19,7 @@ import { factsSentence, firstWeekOf, firstWeekSentence, judge, periodFacts, peri
 
 /** Period all reads entries from here: older than any AimYear record. */
 const RECORD_START = '2000-01-01';
-import { V4Plans } from './plan.js';
+import { routinesFor, V4Plans } from './plan.js';
 import { firstWeekRange, freeWeekRuns, freeWeekStart, freeWeekView, type Access, type FreeWeekStart, type FreeWeekView } from './free-week.js';
 import { aboutPerson, currentStageIds, itemViews, matches, needsPlacing, nowFitText, quote, type ItemView } from './vault.js';
 
@@ -54,6 +54,11 @@ const publicWords = (s: V4Settings) => {
   const what = [pw?.aim ? 'work toward the aim' : '', ...(pw?.projects ?? []).map(p => `"${p.name}"`)].filter(Boolean);
   return what.length ? ` Public on WIP: ${what.join(', ')}.` : '';
 };
+
+const ROUTINE_MATCH_TASK = `"work" is one entry of the person's record: work they just finished, in their own words (spoken words may be misheard: "cloud code" can be Claude Code). "routines" are their small daily steps that are still open today.
+List each routine this work did: the work names the same place, channel or action (a comment on that subreddit, the video that was posted). Level full when the routine as written was done, minimum when only its bad-day minimum was. A routine the work does not mention is not done: never guess. Answer {"done": [{"id": "...", "level": "full"}]}, or {"done": []}.`;
+const ROUTINE_MATCH_SCHEMA = { type: 'object', additionalProperties: false, required: ['done'], properties: { done: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'level'], properties: { id: { type: 'string' }, level: { type: 'string', enum: ['full', 'minimum'] } } } } } };
+const tickedWords = (t: { title: string; level: string }[]) => t.length ? ` Ticked ${t.map(x => `"${x.title}"${x.level === 'minimum' ? ' (the minimum)' : ''}`).join(' and ')}.` : '';
 
 /** An entry as tools show it. */
 export function view(e: Entry, quiet: boolean) {
@@ -174,7 +179,8 @@ export class V4Service {
 
   // ---------- the record ----------
 
-  async addEntry(a: { what: string; at?: string; minutes?: number | null; project?: string | null; area?: Area | null }): Promise<Reply> {
+  /** [routines] false: the caller ticked a routine itself (edit_plan_item with what). */
+  async addEntry(a: { what: string; at?: string; minutes?: number | null; project?: string | null; area?: Area | null }, opts: { routines?: boolean } = {}): Promise<Reply> {
     const ctx = await this.context();
     const draft: EntryDraft = { what: a.what, at: a.at ?? this.now().toISOString(), minutes: a.minutes ?? null, ended_at: null, project: a.project ?? null, area: a.area ?? null, source: 'added' };
     if (draft.minutes !== null && Number.isFinite(Date.parse(draft.at))) draft.ended_at = new Date(Date.parse(draft.at) + draft.minutes * 60_000).toISOString();
@@ -184,11 +190,41 @@ export class V4Service {
     if (r.fields.minutes === null) r.fields.ended_at = null;
     const entry = this.entryFrom(randomUUID().slice(0, 12), r.fields, r.judged_by, r.judged_by === 'code' && !ctx.aim ? 'No aim set yet, so nothing counts toward it.' : r.rationale);
     await this.store.saveEntry(entry);
-    const after = await this.afterEntry(entry, ctx.settings);
+    const [after, ticked] = await Promise.all([this.afterEntry(entry, ctx.settings), opts.routines === false ? [] : this.tickRoutinesFrom(entry)]);
     const w = await this.weekLine(ctx.settings, ctx.today);
     const quiet = ctx.settings.tracking !== 'time';
-    return saved(`Recorded ${entry.minutes === null ? 'a move' : 'a session'} for ${entry.date}: "${entry.what}", ${judgedWords(entry)}. ${weekSentence(w)}${after ? ` ${after.speak}` : ''}`, r.changes,
-      { entry: view(entry, quiet), week: w, ...(after?.data ?? {}), ...(quiet ? { quiet_numbers: true } : {}) }, r.reviewed_by);
+    return saved(`Recorded ${entry.minutes === null ? 'a move' : 'a session'} for ${entry.date}: "${entry.what}", ${judgedWords(entry)}. ${weekSentence(w)}${tickedWords(ticked)}${after ? ` ${after.speak}` : ''}`, r.changes,
+      { entry: view(entry, quiet), week: w, ...(ticked.length ? { routines_ticked: ticked.map(t => t.id) } : {}), ...(after?.data ?? {}), ...(quiet ? { quiet_numbers: true } : {}) }, r.reviewed_by);
+  }
+
+  /**
+   * Rule routine.from_entry: the routines of the entry's day that are still open and that this
+   * work did ("commented on two r/ClaudeCode posts" ticks the r/ClaudeCode routine). One Haiku
+   * call, only when the day has an open routine; it never fails the write it follows.
+   */
+  private async tickRoutinesFrom(e: Entry): Promise<{ id: string; title: string; level: 'full' | 'minimum' }[]> {
+    try {
+      if (!this.gate.hasReviewer) return [];
+      const [routines, weekPlans] = await Promise.all([this.store.getRoutines(), this.store.listPlans(weekStart(e.date), addDays(weekStart(e.date), 6))]);
+      const open = routinesFor(routines, e.date, weekPlans).filter(r => !r.done);
+      if (!open.length) return [];
+      const picked = await this.gate.reason({
+        uid: this.store.uid, tool: 'routines/from_entry', what: 'routine_match', tier: 'haiku', task: ROUTINE_MATCH_TASK,
+        input: { work: e.what, routines: open.map(r => ({ id: r.id, routine: r.title, minimum: r.minimum })) }, schema: ROUTINE_MATCH_SCHEMA,
+        parse: j => {
+          const d = (j as { done?: unknown } | null)?.done;
+          return Array.isArray(d) ? d.filter((x): x is { id: string; level: 'full' | 'minimum' } => !!x && typeof x.id === 'string' && (x.level === 'full' || x.level === 'minimum')) : null;
+        },
+      });
+      const hits = (picked ?? []).flatMap(p => { const r = open.find(o => o.id === p.id); return r ? [{ id: r.id, title: r.title, level: p.level }] : []; });
+      if (!hits.length) return [];
+      const nowIso = this.now().toISOString();
+      const plan = (await this.store.getPlan(e.date)) ?? { date: e.date, items: [], ticks: {}, updated_at: nowIso };
+      for (const h of hits) plan.ticks[h.id.slice('routine:'.length)] ??= { level: h.level, count: 1, at: nowIso };
+      plan.updated_at = nowIso;
+      await this.store.savePlan(plan);
+      return hits;
+    } catch (err) { console.error('[v4 entry] routine ticks failed', (err as Error).message); return []; }
   }
 
   /** The after-entry hook never fails the write it follows. */
@@ -378,11 +414,11 @@ export class V4Service {
     const stopped = await this.store.stopSession(s.id, entry, nowIso);
     if (!stopped) return done(`"${s.what}" was already stopped.`, { stopped: s.id });
     await this.afterTimer();
-    const after = await this.afterEntry(entry, ctx.settings);
+    const [after, ticked] = await Promise.all([this.afterEntry(entry, ctx.settings), this.tickRoutinesFrom(entry)]);
     const w = await this.weekLine(ctx.settings, ctx.today);
     const quiet = ctx.settings.tracking !== 'time';
     const len = quiet || entry.minutes === null ? '' : ` (${entry.minutes} min)`;
-    return saved(`Stopped and recorded${len}: "${entry.what}", ${judgedWords(entry)}. ${weekSentence(w)}${after ? ` ${after.speak}` : ''}`, r.changes, { entry: view(entry, quiet), week: w, ...(after?.data ?? {}), ...(quiet ? { quiet_numbers: true } : {}) }, r.reviewed_by);
+    return saved(`Stopped and recorded${len}: "${entry.what}", ${judgedWords(entry)}. ${weekSentence(w)}${tickedWords(ticked)}${after ? ` ${after.speak}` : ''}`, r.changes, { entry: view(entry, quiet), week: w, ...(ticked.length ? { routines_ticked: ticked.map(t => t.id) } : {}), ...(after?.data ?? {}), ...(quiet ? { quiet_numbers: true } : {}) }, r.reviewed_by);
   }
 
   // ---------- the week's shape ----------

@@ -41,7 +41,7 @@ export const V4_ROUTES: Record<string, Entry> = {
   'POST /account/delete': { level: 'auth', why: 'deletes the signed-in person\'s account and data; the app\'s Firebase sign-in only, with {"confirm": true}' },
   'GET /ideas/transcribe': { level: 'auth', why: 'whether the server recognizes speech for the signed-in app' },
   'POST /ideas/transcribe': { level: 'auth', why: 'the words of the signed-in person\'s recording; the audio is not kept' },
-  'POST /ideas/clean': { level: 'auth', why: 'misheard words fixed from the signed-in person\'s aim, path and ideas; nothing is saved' },
+  'POST /ideas/clean': { level: 'auth', why: 'misheard words and broken sentences fixed from the signed-in person\'s aim, path, routines and ideas; nothing is saved' },
   'POST /path/propose': { level: 'auth', why: 'proposes changes to the signed-in person\'s path from their words (Pro or the free first week); nothing is saved' },
   'POST /path/apply': { level: 'auth', why: 'writes the changes the signed-in person accepted to their path, through set_path, edit_step and edit_stage and the gate\'s review' },
   'GET /email/unsubscribe': { level: 'public', why: 'the confirm page; the signed link is the proof and GET changes nothing' },

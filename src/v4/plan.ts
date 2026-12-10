@@ -84,7 +84,7 @@ export class V4Plans {
       else plan.ticks[rid] = { level: a.level ?? 'full', count: 1, at: nowIso };
       plan.updated_at = nowIso;
       await k.store.savePlan(plan);
-      const recorded = a.what && plan.ticks[rid] ? await this.svc.addEntry({ what: a.what }) : null;
+      const recorded = a.what && plan.ticks[rid] ? await this.svc.addEntry({ what: a.what }, { routines: false }) : null;
       return done(plan.ticks[rid] ? `Ticked "${routine.title}"${plan.ticks[rid].level === 'minimum' ? ' (the bad-day minimum)' : ''}.` : `"${routine.title}" is open again.`, { plan: await this.dayView(date), ...(recorded ? { entry: recorded } : {}) });
     }
     const item = plan.items.find(i => i.id === a.id);

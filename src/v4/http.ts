@@ -51,7 +51,7 @@ import { stylesEnabled } from './styles.js';
 import { registerV4Tools, V4_INSTRUCTIONS, V4_TOOL_NAMES } from './tools.js';
 
 /** v4's own release: above the old server's 0.16.0, recorded in surface-v4.lock.json (test/surface-v4.test.ts). */
-export const V4_VERSION = '0.20.0';
+export const V4_VERSION = '0.20.1';
 
 export function buildV4Server(svc: V4Service | null, who = '', account: V4Account | null = null, posting: V4Posting | null = null): McpServer {
   const server = new McpServer({ name: 'aimyear', version: V4_VERSION }, { instructions: V4_INSTRUCTIONS });
@@ -334,11 +334,11 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     const lang = typeof req.query.lang === 'string' ? req.query.lang : 'en-US';
     res.set('Cache-Control', 'no-store').json(await new V4Capture(svcFor(uid), speechOf()).transcribe(req.body, req.header('content-type') ?? '', lang));
   }));
-  // POST /ideas/clean { text, language? } answers { text, changed }: misheard words fixed; nothing is saved.
+  // POST /ideas/clean { text, language?, about? } answers { text, changed }: misheard words and broken sentences fixed; nothing is saved.
   app.post('/ideas/clean', signed(async (req, res, uid) => {
-    const b = (req.body ?? {}) as { text?: unknown; language?: unknown };
+    const b = (req.body ?? {}) as { text?: unknown; language?: unknown; about?: unknown };
     if (typeof b.text !== 'string') throw new CaptureError('Send the recognized text as { "text": "..." }.');
-    res.set('Cache-Control', 'no-store').json(await new V4Capture(svcFor(uid), speechOf()).clean(b.text, typeof b.language === 'string' ? b.language : undefined));
+    res.set('Cache-Control', 'no-store').json(await new V4Capture(svcFor(uid), speechOf()).clean(b.text, typeof b.language === 'string' ? b.language : undefined, typeof b.about === 'string' ? b.about : undefined));
   }));
 
   // ---- changing the path in the person's own words (src/v4/path-change.ts) ----

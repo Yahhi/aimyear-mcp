@@ -1,7 +1,7 @@
 # AimYear rules, by situation
 
 Generated from rules/aimyear-rules.md by `npm run rules-doc`. Do not edit: change the rules file
-and run it again. Rules version 2026-12-09.1.
+and run it again. Rules version 2026-12-10.1.
 
 The reviewer reads the rules progressively. Claude Haiku, which judges most writes, receives
 the rules of the write's situation in full (a rule's `when:` line says which situations it is
@@ -12,16 +12,16 @@ notes below each heading).
 
 | Situation | Tools | Rules in full | Other rules listed | Size (whole file = 100%) |
 |---|---|---|---|---|
-| Recording work (`entry`) | add_entry, stop_work, start_work, edit_entry | 20 | 37 | 55% |
-| Setting the aim (`aim`) | set_aim | 9 | 48 | 42% |
-| The path, its stages and steps (`path`) | set_path, edit_step, edit_stage; the proposal that replaces a stopped step | 15 | 42 | 50% |
-| Recording a number (`progress`) | record_progress | 5 | 52 | 37% |
+| Recording work (`entry`) | add_entry, stop_work, start_work, edit_entry | 20 | 37 | 54% |
+| Setting the aim (`aim`) | set_aim | 9 | 48 | 41% |
+| The path, its stages and steps (`path`) | set_path, edit_step, edit_stage; the proposal that replaces a stopped step | 15 | 42 | 49% |
+| Recording a number (`progress`) | record_progress | 5 | 52 | 36% |
 | The aim vault (`vault`) | remember, edit_memory; placing an idea; cleaning a spoken idea | 9 | 48 | 41% |
 | The day plan (`plan`) | set_plan | 8 | 49 | 40% |
-| Routines (`routines`) | set_routines | 5 | 52 | 40% |
+| Routines (`routines`) | set_routines | 5 | 52 | 41% |
 | The week's shape (`shape`) | describe_week, describe_day | 6 | 51 | 37% |
-| Settings (`settings`) | set_settings | 8 | 49 | 39% |
-| The review and what to push first (`verdict`) | get_review, the verdict in get_brief | 20 | 37 | 55% |
+| Settings (`settings`) | set_settings | 8 | 49 | 38% |
+| The review and what to push first (`verdict`) | get_review, the verdict in get_brief | 20 | 37 | 54% |
 
 # Recording work (`entry`)
 
@@ -1021,6 +1021,11 @@ aim is recorded as entries.
 A routine that does not feed the aim (paid work for a client, a workout, family time) is still
 saved, with its area: the answer is no, and the routine stays in the day's plan. Never refuse or
 redirect a routine for not moving the aim; refuse only a routine that is not a repeated action.
+
+When work is recorded (add_entry, stop_work), the routines of that day that are still open and
+that the work did are ticked with it: "commented on two r/ClaudeCode posts" ticks the
+r/ClaudeCode routine, full or its minimum. A routine the entry does not mention stays open;
+the person can still tick or untick any routine by hand (edit_plan_item).
 
 ### What the reviewer answers
 

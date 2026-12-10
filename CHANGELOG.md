@@ -2,6 +2,15 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.20.1 (v4): finished work ticks its routines; spoken words are cleaned up properly (her asks, 2026-12-10).
+- **`add_entry` and `stop_work` tick the day's open routines the work did** (rule routine.from_entry,
+  one Haiku call only when the day has an open routine). The reply's `speak` says which were
+  ticked, and `routines_ticked` lists their ids. `edit_plan_item` with `what` does not match again.
+- **`POST /ideas/clean` fixes broken sentences too**, not only misheard names: grammar, word
+  order and punctuation, keeping every fact and the person's language. It takes `about` (the work
+  or step the words are about) and sees the routines' titles.
+- Rules 2026-12-10.1.
+
 0.20.0 (v4): change the path in plain words (the app's Path screen, decided 2026-12-09).
 - **New app route `POST /path/propose`** `{ messages, stage?, step?, language? }`: AimYear
   turns the person's words into concrete changes (`op`: add_step, move_step, rename_step,
