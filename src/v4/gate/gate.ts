@@ -69,6 +69,11 @@ export interface Spec<F> {
   cacheWrite?(fields: F): unknown;
   /** Whether the write is saved when no model could judge it. */
   saveUnjudged: boolean;
+  /**
+   * Whether a model's request (by its field) is about this write's own change. Requests outside
+   * it are dropped; when none is left, the write passes. Default: every request counts.
+   */
+  inScope?(fields: F, field: string): boolean;
 }
 
 export interface Passed<F> { ok: true; fields: F; changes: Change[]; judged_by: JudgedBy; rationale: string | null; reviewed_by: ReviewedBy }
@@ -294,6 +299,15 @@ export class Gate {
         return settledWith(tier, answers, rationale, tier, broken);
       }
       if (out.decision === 'needs_changes' || out.decision === 'rewrite') {
+        if (spec.inScope) {
+          const asked = out.requests.length + out.rewrite.length;
+          out.requests = out.requests.filter(r => spec.inScope!(code.fields, r.field));
+          out.rewrite = out.rewrite.filter(w => spec.inScope!(code.fields, w.field));
+          if (asked && !out.requests.length && !out.rewrite.length) {
+            await remember({ kind: 'passed', level: tier, answers, rationale, judged_by: tier, broken: [] });
+            return settledWith(tier, answers, rationale, tier, []);
+          }
+        }
         const requests: Request[] = out.requests.length ? out.requests.map(clipRequest)
           : out.rewrite.map(w => ({ field: w.field, problem: out.reason || 'AimYear suggests a corrected version.', example: w.value.slice(0, 300) }));
         const suggested = Object.fromEntries(out.rewrite.map(w => [w.field, w.value.slice(0, 600)]));

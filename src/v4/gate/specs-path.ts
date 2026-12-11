@@ -60,15 +60,42 @@ export interface PathInput {
     steps?: { id?: string; title: string }[];
   }[];
 }
-/** The new path, and which steps have new words for the gate to judge. */
-export interface PathDraft { input: PathInput; path?: Path; judge?: string[] }
+/**
+ * The new path, which steps have new words for the gate to judge, and which stages are new or
+ * changed. Only those are judged: the rest was accepted before and is context (her report,
+ * 2026-12-10: adding one step was refused for an old stage's past due date and two old steps).
+ */
+export interface PathDraft { input: PathInput; path?: Path; judge?: string[]; changed?: string[] }
+
+/** The open stages in the order the models see them (describe), with their open steps. */
+const openView = (p: Path) => p.stages.filter(st => isOpen(st.status)).map(st => ({ st, steps: p.steps.filter(x => x.stage === st.id && isOpen(x.status)) }));
+
+/**
+ * Whether a model's request is about something this write adds or changes. The field names
+ * the place in "write" ("stages[2].due", "stages[0].steps[3].title"); a field that names no
+ * place is kept.
+ */
+export function pathRequestInScope(f: PathDraft, field: string): boolean {
+  const m = /stages\[(\d+)\](?:\.steps\[(\d+)\])?/.exec(field);
+  if (!m || !f.path) return true;
+  const view = openView(f.path)[Number(m[1])];
+  if (!view) return true;
+  const judge = new Set(f.judge ?? []), changed = new Set(f.changed ?? []);
+  if (m[2] !== undefined) { const sp = view.steps[Number(m[2])]; return !sp || judge.has(sp.id); }
+  if (/\.steps\b/.test(field.slice(m.index + m[0].length))) return changed.has(view.st.id) || view.steps.some(x => judge.has(x.id));
+  return changed.has(view.st.id);
+}
 
 export function pathSpec(rules: RuleBook, opts: { old: Path; aim: V4Aim | null; now: string }): Spec<PathDraft> {
   const s = rules.settings;
   return {
     kind: 'path', tool: 'set_path', saveUnjudged: true,
-    task: 'Check the path against the method (rules method.preconditions, method.hard_first, path.*, step.*, stage.hard_first). Answer for each step whether it is concrete and whether it is the hard part. If the first open step of a stage is preparation that does not block the hard step, ask for the hard step to come first (needs_changes on that stage\'s steps).',
-    describe: f => ({ tracks: f.path!.tracks, stages: f.path!.stages.filter(st => isOpen(st.status)).map(st => ({ id: st.id, track: st.track, title: st.title, kind: st.kind, metric: st.metric, target: st.target, due: st.due, steps: f.path!.steps.filter(x => x.stage === st.id && isOpen(x.status)).map(x => ({ id: x.id, title: x.title })) })) }),
+    task: 'Check the path against the method (rules method.preconditions, method.hard_first, path.*, step.*, stage.hard_first). Judge only what this write adds or changes: the stages and steps marked "changed": true. Everything else is already on the path and was accepted before: read it as context only and never ask to change it (not its wording, not its due date, even one that is now past), unless the new or changed part makes it wrong. Answer for each step in the questions whether it is concrete and whether it is the hard part. If a new or changed step is preparation placed before the hard step of its stage, ask for the hard step to come first (needs_changes on that stage\'s steps).',
+    describe: f => {
+      const judge = new Set(f.judge ?? []), changed = new Set(f.changed ?? []);
+      return { tracks: f.path!.tracks, stages: openView(f.path!).map(({ st, steps }) => ({ id: st.id, track: st.track, title: st.title, kind: st.kind, metric: st.metric, target: st.target, due: st.due, ...(changed.has(st.id) ? { changed: true } : {}), steps: steps.map(x => ({ id: x.id, title: x.title, ...(judge.has(x.id) ? { changed: true } : {}) })) })) };
+    },
+    inScope: pathRequestInScope,
     code(f) {
       rules.rule('path.shape'); rules.rule('path.nothing_ends_silently');
       if (!opts.aim) return { ok: false, rules: ['method.one_aim'], reply: refused('There is no aim yet: a path leads to an aim.', { code: 'no_aim', belongs: 'set_aim first' }) };
@@ -90,7 +117,7 @@ export function pathSpec(rules: RuleBook, opts: { old: Path; aim: V4Aim | null; 
         const t = tracks.find(x => x.id === ref || x.title.toLowerCase() === ref.trim().toLowerCase());
         return t ? t.id : { field: `stages[${i}].track`, problem: `No track "${ref}" in this path.`, example: tracks.map(x => x.title).join(' / ') };
       };
-      const stages: Stage[] = [], steps: Step[] = [], judge: string[] = [];
+      const stages: Stage[] = [], steps: Step[] = [], judge: string[] = [], changed: string[] = [];
       const seenStages = new Set<string>(), seenSteps = new Set<string>();
       for (const [i, st] of inp.stages.entries()) {
         const title = normWhat(st.title ?? '');
@@ -114,6 +141,7 @@ export function pathSpec(rules: RuleBook, opts: { old: Path; aim: V4Aim | null; 
           done_note: prev?.done_note ?? null, stop_reason: prev?.stop_reason ?? null, ended_at: prev?.ended_at ?? null,
         };
         stages.push(stage);
+        if (!prev || prev.title !== title || prev.kind !== kind || prev.metric !== stage.metric || prev.target !== stage.target || prev.due !== stage.due || prev.track !== stage.track) changed.push(id);
         if ((st.steps?.length ?? 0) > s.max_steps_per_stage) return one(['path.shape'], { field: `stages[${i}].steps`, problem: `At most ${s.max_steps_per_stage} steps per stage; write steps for the current stage first.`, example: 'the next 3 to 7 steps' });
         for (const [j, sp] of (st.steps ?? []).entries()) {
           const stitle = normWhat(sp.title ?? '');
@@ -145,7 +173,7 @@ export function pathSpec(rules: RuleBook, opts: { old: Path; aim: V4Aim | null; 
       }
       if (judge.length > 60) return one(['path.shape'], { field: 'stages', problem: 'Too many new steps at once (60 at most).', example: 'write steps for the current stages first' });
       const path: Path = { tracks, stages, steps, updated_at: opts.now };
-      return { ok: true, fields: { input: inp, path, judge }, changes: [] };
+      return { ok: true, fields: { input: inp, path, judge, changed }, changes: [] };
     },
     questions(f) {
       const qs: Questions = {};

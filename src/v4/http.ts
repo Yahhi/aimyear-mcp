@@ -33,6 +33,7 @@ import { firestorePending } from './pending.js';
 import { realClients, V4Posting, type PostingDeps } from './posting.js';
 import { v4Tick } from './tick.js';
 import { CaptureError, V4Capture } from './capture.js';
+import { V4IdeaSuggest } from './idea-suggest.js';
 import { readProposeBody, V4PathChange } from './path-change.js';
 import { googleSpeechFromEnv, SPEECH_MAX_BYTES, SpeechRefused, SpeechUnavailable, type SpeechToText } from './speech.js';
 import { armSchedules, type WeeklyDeps } from './weekly.js';
@@ -51,7 +52,7 @@ import { stylesEnabled } from './styles.js';
 import { registerV4Tools, V4_INSTRUCTIONS, V4_TOOL_NAMES } from './tools.js';
 
 /** v4's own release: above the old server's 0.16.0, recorded in surface-v4.lock.json (test/surface-v4.test.ts). */
-export const V4_VERSION = '0.20.1';
+export const V4_VERSION = '0.21.0';
 
 export function buildV4Server(svc: V4Service | null, who = '', account: V4Account | null = null, posting: V4Posting | null = null): McpServer {
   const server = new McpServer({ name: 'aimyear', version: V4_VERSION }, { instructions: V4_INSTRUCTIONS });
@@ -339,6 +340,14 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     const b = (req.body ?? {}) as { text?: unknown; language?: unknown; about?: unknown };
     if (typeof b.text !== 'string') throw new CaptureError('Send the recognized text as { "text": "..." }.');
     res.set('Cache-Control', 'no-store').json(await new V4Capture(svcFor(uid), speechOf()).clean(b.text, typeof b.language === 'string' ? b.language : undefined, typeof b.about === 'string' ? b.about : undefined));
+  }));
+
+  // POST /ideas/suggest { language?, reason? } answers { result, speak, ideas: [{ text, why }] }: three
+  // whole ideas for the aim (src/v4/idea-suggest.ts); nothing is saved. Pro or the free week (402).
+  app.post('/ideas/suggest', signed(async (req, res, uid) => {
+    res.set('Cache-Control', 'no-store');
+    const r = await new V4IdeaSuggest(svcFor(uid)).suggest((req.body ?? {}) as { language?: unknown; reason?: unknown });
+    res.status(r.result === 'refused' && (r as { code?: string }).code === 'pro_required' ? 402 : 200).json(r);
   }));
 
   // ---- changing the path in the person's own words (src/v4/path-change.ts) ----

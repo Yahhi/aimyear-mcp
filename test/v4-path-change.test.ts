@@ -246,3 +246,27 @@ test('/path/propose and /path/apply over HTTP: signed in; 402 without Pro; 400 o
     assert.equal(oj.path.stages.find((x: any) => x.id === 's2').steps.find((x: any) => x.id === 'w1').status, 'stopped');
   } finally { await new Promise<void>(r => server.close(() => r())); }
 });
+
+test('apply: the reviewer judges only what changes; asks about old stages and steps are dropped (her report, 2026-12-10)', async () => {
+  const jev = new FakeJev(id => (id.startsWith('c_') ? no(0.9) : yes()));
+  const old = [
+    { field: 'stages[2].due', problem: 'The due date 2026-12-01 is already past.', example: '2026-12-20' },
+    { field: 'stages[1].steps[0].title', problem: 'One step holds two separate sends.', example: 'split it' },
+  ];
+  let reviewer = new FakeReviewer({ haiku: () => modelOut({ decision: 'needs_changes', requests: old }) });
+  let s = withPath({ jev, reviewer });
+  let r = await new V4PathChange(s.svc).apply([{ op: 'add_step', stage: 's1', title: "Make the 'missed Tuesday' reel" }]) as any;
+  assert.equal(r.applied, 1, r.speak);
+  assert.deepEqual(openTitles(s.store.path, 's1'), ['Post on Product Hunt', 'Write the launch email', "Make the 'missed Tuesday' reel"]);
+  const write = (reviewer.calls[0].input as any).write;
+  assert.equal(write.stages[0].changed, undefined);
+  assert.equal(write.stages[0].steps[2].changed, true);
+  assert.equal(write.stages[0].steps[0].changed, undefined);
+
+  // A request about the new step itself still stops the write.
+  reviewer = new FakeReviewer({ haiku: () => modelOut({ decision: 'needs_changes', requests: [...old, { field: 'stages[0].steps[2].title', problem: 'Name the action.', example: 'record the reel' }] }) });
+  s = withPath({ jev, reviewer });
+  r = await new V4PathChange(s.svc).apply([{ op: 'add_step', stage: 's1', title: 'The reel' }]) as any;
+  assert.equal(r.result, 'needs_changes');
+  assert.deepEqual(r.requests.map((x: any) => x.field), ['stages[0].steps[2].title']);
+});

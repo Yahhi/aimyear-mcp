@@ -2,6 +2,17 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.21.0 (v4): a path change is judged only where it changes; suggested ideas (her asks, 2026-12-10).
+- **`set_path` (and `POST /path/apply`) judges only what the write adds or changes.** The reviewer
+  sees the new or changed stages and steps marked `"changed": true` and reads the rest as context.
+  A request about an untouched stage or step (an old past due date, an old broad step) is dropped,
+  and when nothing else is asked the write is saved. Before, adding one step was refused for old
+  parts of the path.
+- **`POST /ideas/suggest { language?, reason? }`** answers `{ result, speak, ideas: [{ text, why }] }`:
+  up to 3 whole ideas for the aim (an action, with whom or where, and what it should bring; never a
+  question or the start of a sentence), new against the path and the ideas already kept. Nothing is
+  saved; keep one with `remember`. Pro or the free week (402 `pro_required`); no model: no ideas.
+
 0.20.1 (v4): finished work ticks its routines; spoken words are cleaned up properly (her asks, 2026-12-10).
 - **`add_entry` and `stop_work` tick the day's open routines the work did** (rule routine.from_entry,
   one Haiku call only when the day has an open routine). The reply's `speak` says which were
