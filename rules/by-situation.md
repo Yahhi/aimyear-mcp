@@ -1,7 +1,7 @@
 # AimYear rules, by situation
 
 Generated from rules/aimyear-rules.md by `npm run rules-doc`. Do not edit: change the rules file
-and run it again. Rules version 2026-12-10.1.
+and run it again. Rules version 2026-12-11.1.
 
 The reviewer reads the rules progressively. Claude Haiku, which judges most writes, receives
 the rules of the write's situation in full (a rule's `when:` line says which situations it is
@@ -12,14 +12,14 @@ notes below each heading).
 
 | Situation | Tools | Rules in full | Other rules listed | Size (whole file = 100%) |
 |---|---|---|---|---|
-| Recording work (`entry`) | add_entry, stop_work, start_work, edit_entry | 20 | 37 | 54% |
+| Recording work (`entry`) | add_entry, stop_work, start_work, edit_entry | 20 | 37 | 53% |
 | Setting the aim (`aim`) | set_aim | 9 | 48 | 41% |
 | The path, its stages and steps (`path`) | set_path, edit_step, edit_stage; the proposal that replaces a stopped step | 15 | 42 | 49% |
 | Recording a number (`progress`) | record_progress | 5 | 52 | 36% |
-| The aim vault (`vault`) | remember, edit_memory; placing an idea; cleaning a spoken idea | 9 | 48 | 41% |
-| The day plan (`plan`) | set_plan | 8 | 49 | 40% |
-| Routines (`routines`) | set_routines | 5 | 52 | 41% |
-| The week's shape (`shape`) | describe_week, describe_day | 6 | 51 | 37% |
+| The aim vault (`vault`) | remember, edit_memory; placing an idea; cleaning a spoken idea | 9 | 48 | 42% |
+| The day plan (`plan`) | set_plan | 8 | 49 | 39% |
+| Routines (`routines`) | set_routines | 5 | 52 | 40% |
+| The week's shape (`shape`) | describe_week, describe_day | 6 | 51 | 36% |
 | Settings (`settings`) | set_settings | 8 | 49 | 38% |
 | The review and what to push first (`verdict`) | get_review, the verdict in get_brief | 20 | 37 | 54% |
 
@@ -236,7 +236,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - progress.value: A value of the aim's metric or of a countable stage, on a date that is not in the future, with an optional note of what moved it ("Joey paid $100").
 - vault.on_topic: It is about the aim or the way to it: an idea for reaching the aim, a person who matters for it (a buyer, a partner, a lead, someone who helps), a decision about the aim or the path and why, or a...
 - vault.kind: What a vault item is: an idea (something to try toward the aim), a person (someone who matters for the aim, with what was said or agreed), a decision (what was decided about the aim or the path,...
-- vault.placement: An item is placed on the one open stage where acting on it would help the aim most, not necessarily the current one, with one line on when it comes back and why ("Comes up in "First five": a...
+- vault.placement: An item is linked to an open stage only when acting on it would clearly help that stage (not necessarily the current one), with one line on when it comes back and why ("Comes up in "First five": a...
 - vault.idea_status: An idea waits (placed or not), is taken (it became a step of the path), is done (made real) or is let go (kept as history, out of the way).
 - plan.one_main: A day's plan has exactly one main step toward the aim (once there is an aim): one action that fits in one or two focus blocks and ends with something checkable, ideally the next step of a current...
 - plan.main_hard: The main step is on the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
@@ -364,7 +364,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - progress.value: A value of the aim's metric or of a countable stage, on a date that is not in the future, with an optional note of what moved it ("Joey paid $100").
 - vault.on_topic: It is about the aim or the way to it: an idea for reaching the aim, a person who matters for it (a buyer, a partner, a lead, someone who helps), a decision about the aim or the path and why, or a...
 - vault.kind: What a vault item is: an idea (something to try toward the aim), a person (someone who matters for the aim, with what was said or agreed), a decision (what was decided about the aim or the path,...
-- vault.placement: An item is placed on the one open stage where acting on it would help the aim most, not necessarily the current one, with one line on when it comes back and why ("Comes up in "First five": a...
+- vault.placement: An item is linked to an open stage only when acting on it would clearly help that stage (not necessarily the current one), with one line on when it comes back and why ("Comes up in "First five": a...
 - vault.idea_status: An idea waits (placed or not), is taken (it became a step of the path), is done (made real) or is let go (kept as history, out of the way).
 - plan.one_main: A day's plan has exactly one main step toward the aim (once there is an aim): one action that fits in one or two focus blocks and ends with something checkable, ideally the next step of a current...
 - plan.main_hard: The main step is on the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
@@ -554,7 +554,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - progress.value: A value of the aim's metric or of a countable stage, on a date that is not in the future, with an optional note of what moved it ("Joey paid $100").
 - vault.on_topic: It is about the aim or the way to it: an idea for reaching the aim, a person who matters for it (a buyer, a partner, a lead, someone who helps), a decision about the aim or the path and why, or a...
 - vault.kind: What a vault item is: an idea (something to try toward the aim), a person (someone who matters for the aim, with what was said or agreed), a decision (what was decided about the aim or the path,...
-- vault.placement: An item is placed on the one open stage where acting on it would help the aim most, not necessarily the current one, with one line on when it comes back and why ("Comes up in "First five": a...
+- vault.placement: An item is linked to an open stage only when acting on it would clearly help that stage (not necessarily the current one), with one line on when it comes back and why ("Comes up in "First five": a...
 - vault.idea_status: An idea waits (placed or not), is taken (it became a step of the path), is done (made real) or is let go (kept as history, out of the way).
 - plan.one_main: A day's plan has exactly one main step toward the aim (once there is an aim): one action that fits in one or two focus blocks and ends with something checkable, ideally the next step of a current...
 - plan.main_hard: The main step is on the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
@@ -662,7 +662,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - step.stop_reason: A stopped step or stage says why ("nobody on the waitlist answered in 2 weeks").
 - vault.on_topic: It is about the aim or the way to it: an idea for reaching the aim, a person who matters for it (a buyer, a partner, a lead, someone who helps), a decision about the aim or the path and why, or a...
 - vault.kind: What a vault item is: an idea (something to try toward the aim), a person (someone who matters for the aim, with what was said or agreed), a decision (what was decided about the aim or the path,...
-- vault.placement: An item is placed on the one open stage where acting on it would help the aim most, not necessarily the current one, with one line on when it comes back and why ("Comes up in "First five": a...
+- vault.placement: An item is linked to an open stage only when acting on it would clearly help that stage (not necessarily the current one), with one line on when it comes back and why ("Comes up in "First five": a...
 - vault.idea_status: An idea waits (placed or not), is taken (it became a step of the path), is done (made real) or is let go (kept as history, out of the way).
 - plan.one_main: A day's plan has exactly one main step toward the aim (once there is an aim): one action that fits in one or two focus blocks and ends with something checkable, ideally the next step of a current...
 - plan.main_hard: The main step is on the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
@@ -730,8 +730,10 @@ adjustable: no
 yes: It is about the aim or the way to it: an idea for reaching the aim, a person who matters for it (a buyer, a partner, a lead, someone who helps), a decision about the aim or the path and why, or a note the person wants back when working toward the aim.
 no: It is not about the aim: app design or code details, a project's docs, an unrelated to-do, shopping, private matters that do not touch the aim.
 
-The vault keeps only what serves the aim (rule method.thematic). Off-topic content is not
-stored: the answer says where it belongs instead.
+The vault keeps everything the person gives it: nothing they ask to keep is refused for being
+off the aim. The answer decides only where it goes: an item about the aim may be placed on the
+path (rule vault.placement); an item that is not about the aim is saved for later, never placed,
+and never comes up in get_brief.
 
 #### vault.kind
 level: jev
@@ -746,9 +748,10 @@ the kind; otherwise JEV picks it.
 level: model
 adjustable: emphasis
 
-An item is placed on the one open stage where acting on it would help the aim most, not
-necessarily the current one, with one line on when it comes back and why ("Comes up in
-"First five": a referral offer can bring the first buyers"). The caller's AI may place it
+An item is linked to an open stage only when acting on it would clearly help that stage (not
+necessarily the current one), with one line on when it comes back and why ("Comes up in
+"First five": a referral offer can bring the first buyers"). When no open stage needs it yet,
+it is not linked: it is saved for later. The caller's AI may place it
 itself (free); AimYear's own placement is a reasoned answer (rule answer.free_line: Pro).
 An item whose stage closed before it was used is placed again. Never call an idea bad.
 
@@ -944,7 +947,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - progress.value: A value of the aim's metric or of a countable stage, on a date that is not in the future, with an optional note of what moved it ("Joey paid $100").
 - vault.on_topic: It is about the aim or the way to it: an idea for reaching the aim, a person who matters for it (a buyer, a partner, a lead, someone who helps), a decision about the aim or the path and why, or a...
 - vault.kind: What a vault item is: an idea (something to try toward the aim), a person (someone who matters for the aim, with what was said or agreed), a decision (what was decided about the aim or the path,...
-- vault.placement: An item is placed on the one open stage where acting on it would help the aim most, not necessarily the current one, with one line on when it comes back and why ("Comes up in "First five": a...
+- vault.placement: An item is linked to an open stage only when acting on it would clearly help that stage (not necessarily the current one), with one line on when it comes back and why ("Comes up in "First five": a...
 - vault.idea_status: An idea waits (placed or not), is taken (it became a step of the path), is done (made real) or is let go (kept as history, out of the way).
 - routine.toward_aim: Doing this routine moves the person toward their aim: it is outreach, practice or another repeated action that feeds the aim.
 - entry.fact: An entry is one fact of work that already happened: a move, or a session with its minutes.
@@ -1070,7 +1073,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - progress.value: A value of the aim's metric or of a countable stage, on a date that is not in the future, with an optional note of what moved it ("Joey paid $100").
 - vault.on_topic: It is about the aim or the way to it: an idea for reaching the aim, a person who matters for it (a buyer, a partner, a lead, someone who helps), a decision about the aim or the path and why, or a...
 - vault.kind: What a vault item is: an idea (something to try toward the aim), a person (someone who matters for the aim, with what was said or agreed), a decision (what was decided about the aim or the path,...
-- vault.placement: An item is placed on the one open stage where acting on it would help the aim most, not necessarily the current one, with one line on when it comes back and why ("Comes up in "First five": a...
+- vault.placement: An item is linked to an open stage only when acting on it would clearly help that stage (not necessarily the current one), with one line on when it comes back and why ("Comes up in "First five": a...
 - vault.idea_status: An idea waits (placed or not), is taken (it became a step of the path), is done (made real) or is let go (kept as history, out of the way).
 - plan.one_main: A day's plan has exactly one main step toward the aim (once there is an aim): one action that fits in one or two focus blocks and ends with something checkable, ideally the next step of a current...
 - plan.main_hard: The main step is on the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
@@ -1188,7 +1191,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - progress.value: A value of the aim's metric or of a countable stage, on a date that is not in the future, with an optional note of what moved it ("Joey paid $100").
 - vault.on_topic: It is about the aim or the way to it: an idea for reaching the aim, a person who matters for it (a buyer, a partner, a lead, someone who helps), a decision about the aim or the path and why, or a...
 - vault.kind: What a vault item is: an idea (something to try toward the aim), a person (someone who matters for the aim, with what was said or agreed), a decision (what was decided about the aim or the path,...
-- vault.placement: An item is placed on the one open stage where acting on it would help the aim most, not necessarily the current one, with one line on when it comes back and why ("Comes up in "First five": a...
+- vault.placement: An item is linked to an open stage only when acting on it would clearly help that stage (not necessarily the current one), with one line on when it comes back and why ("Comes up in "First five": a...
 - vault.idea_status: An idea waits (placed or not), is taken (it became a step of the path), is done (made real) or is let go (kept as history, out of the way).
 - plan.one_main: A day's plan has exactly one main step toward the aim (once there is an aim): one action that fits in one or two focus blocks and ends with something checkable, ideally the next step of a current...
 - plan.main_hard: The main step is on the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
@@ -1321,7 +1324,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - progress.value: A value of the aim's metric or of a countable stage, on a date that is not in the future, with an optional note of what moved it ("Joey paid $100").
 - vault.on_topic: It is about the aim or the way to it: an idea for reaching the aim, a person who matters for it (a buyer, a partner, a lead, someone who helps), a decision about the aim or the path and why, or a...
 - vault.kind: What a vault item is: an idea (something to try toward the aim), a person (someone who matters for the aim, with what was said or agreed), a decision (what was decided about the aim or the path,...
-- vault.placement: An item is placed on the one open stage where acting on it would help the aim most, not necessarily the current one, with one line on when it comes back and why ("Comes up in "First five": a...
+- vault.placement: An item is linked to an open stage only when acting on it would clearly help that stage (not necessarily the current one), with one line on when it comes back and why ("Comes up in "First five": a...
 - vault.idea_status: An idea waits (placed or not), is taken (it became a step of the path), is done (made real) or is let go (kept as history, out of the way).
 - plan.one_main: A day's plan has exactly one main step toward the aim (once there is an aim): one action that fits in one or two focus blocks and ends with something checkable, ideally the next step of a current...
 - plan.main_hard: The main step is on the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
@@ -1431,9 +1434,10 @@ it. A countable stage that reaches its target is done. For a done aim, 1 marks i
 level: model
 adjustable: emphasis
 
-An item is placed on the one open stage where acting on it would help the aim most, not
-necessarily the current one, with one line on when it comes back and why ("Comes up in
-"First five": a referral offer can bring the first buyers"). The caller's AI may place it
+An item is linked to an open stage only when acting on it would clearly help that stage (not
+necessarily the current one), with one line on when it comes back and why ("Comes up in
+"First five": a referral offer can bring the first buyers"). When no open stage needs it yet,
+it is not linked: it is saved for later. The caller's AI may place it
 itself (free); AimYear's own placement is a reasoned answer (rule answer.free_line: Pro).
 An item whose stage closed before it was used is placed again. Never call an idea bad.
 

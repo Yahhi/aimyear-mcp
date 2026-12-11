@@ -2,6 +2,17 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.23.0 (v4): the vault saves everything; linking to a stage is a separate choice (her request, 2026-12-11).
+- **`remember` never refuses an item for being off the aim.** It is saved, kept for later, never
+  linked to a stage and never brought up in `get_brief` (rule vault.on_topic, rules 2026-12-11.1).
+  Before, "add an idea with an image in the desktop app" was refused as app design.
+- **AimYear links an item to a stage only when a stage clearly needs it** (rule vault.placement);
+  otherwise it is kept for later, with a line on why. `recall` no longer re-places items AimYear
+  already decided on, only items never considered or whose stage closed.
+- **`speak` starts with "Saved"**: "Saved an idea: ... Linked to the current stage ..." or "...
+  Not linked to a stage: kept for later." `edit_memory` with null stage and track says "Unlinked:
+  saved for later." (it said "Placed.") and AimYear does not link that item again.
+
 0.22.0 (v4): a move that says the aim's number moved offers the new total (her report, 2026-12-10).
 - **`add_entry` and `stop_work` check whether the work moved the aim's number** ("Joey paid 97 USD"
   for a money aim). One Haiku call, only for a counted aim and words with a number in them. When it

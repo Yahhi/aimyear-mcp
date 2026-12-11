@@ -306,13 +306,13 @@ export function progressSpec(rules: RuleBook, opts: { today: string; aim: V4Aim 
 // ---------- the aim vault ----------
 
 export const VAULT_TEXT_MAX = 2000;
-export interface MemoryDraft { text: string; kind?: VaultKind; name?: string | null; people?: string[]; stage?: string | null; track?: string | null; fit?: string }
+export interface MemoryDraft { text: string; kind?: VaultKind; name?: string | null; people?: string[]; stage?: string | null; track?: string | null; fit?: string; aside?: boolean }
 
 /** remember / edit_memory with new words (rules vault.on_topic, vault.kind). */
 export function memorySpec(rules: RuleBook, opts: { tool: 'remember' | 'edit_memory'; path: Path; askKind: boolean }): Spec<MemoryDraft> {
   return {
     kind: 'memory', tool: opts.tool, saveUnjudged: true,
-    task: 'Check an item for the aim vault (rules method.thematic, vault.on_topic, vault.kind). Off-topic content is not stored: redirect it and say where it belongs. Answer the kind when asked.',
+    task: 'Check an item for the aim vault (rules vault.on_topic, vault.kind). The vault keeps everything the person gives it: never refuse or redirect an item for being off the aim; answer on_topic "no" and accept, and it is saved for later. Answer the kind when asked.',
     describe: f => ({ text: f.text, kind: f.kind ?? null, name: f.name ?? null, people: f.people ?? [] }),
     code(f) {
       rules.rule('vault.on_topic');
@@ -341,10 +341,11 @@ export function memorySpec(rules: RuleBook, opts: { tool: 'remember' | 'edit_mem
       if (opts.askKind) qs.kind = { type: 'choice', instructions: `${rules.rule('vault.kind').text}\n\nThe item: "${f.text.slice(0, 1500)}".`, criteria: { idea: 'An idea: something to try toward the aim.', person: 'A person who matters for the aim, and what was said or agreed.', decision: 'A decision about the aim or the path, and why.', note: 'Anything else worth keeping for the aim.' } };
       return qs;
     },
-    jevSettles: (a, th) => sure(a, Object.keys(a), th) && (!a.on_topic || a.on_topic.answer === true),
+    // On the aim or not, a sure answer settles it: an item off the aim is kept for later (rule vault.on_topic).
+    jevSettles: (a, th) => sure(a, Object.keys(a), th),
     apply(f, ans) {
       const kind = f.kind ?? (typeof ans.kind === 'string' && (VAULT_KINDS as readonly string[]).includes(ans.kind) ? ans.kind as VaultKind : 'note');
-      return { fields: { ...f, kind }, changes: [] };
+      return { fields: { ...f, kind, aside: ans.on_topic === false }, changes: [] };
     },
   };
 }

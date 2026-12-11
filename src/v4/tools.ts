@@ -236,7 +236,7 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
   // ---- the aim vault (step 3) ----
   const kind = z.enum(VAULT_KINDS).describe('idea: something to try toward the aim; person: someone who matters for it and what was said; decision: what was decided and why; note: anything else for the aim');
 
-  t('remember', 'Keep anything worth remembering about the aim: an idea, a person (a buyer, a lead, a partner, and what was said or agreed), a decision and its reason, or a note. Only what serves the aim is kept: app design, code, project docs and unrelated to-dos are redirected, with where they belong. AimYear sets the kind if you leave it out. To place it yourself, give stage (or track) and fit; otherwise AimYear places it (Pro) or it waits unplaced.' + REVIEWED, {
+  t('remember', 'Keep anything worth remembering about the aim: an idea, a person (a buyer, a lead, a partner, and what was said or agreed), a decision and its reason, or a note. Everything the person asks to keep is saved. AimYear sets the kind if you leave it out. To link it to a stage yourself, give stage (or track) and fit; otherwise AimYear links it only where a stage needs it (Pro), and keeps the rest for later. Something not about the aim is kept for later and never brought up.' + REVIEWED, {
     text: z.string().max(4000).describe('the person\'s own words'),
     kind: kind.optional(), name: z.string().max(120).optional().describe('for a person: their name and company, e.g. "Joey (Prisma)"'),
     people: z.array(z.string().max(120)).max(10).optional().describe('names of people the item is about'),
@@ -251,7 +251,7 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
     person: z.string().max(120).optional(), include: z.enum(['open', 'all']).optional(),
   }, a => s.recall(a));
 
-  t('edit_memory', 'Change one vault item: its words (reviewed again), kind, name, people, placement (stage or track, with fit; null stage and track unplaces it) or, for an idea, status (waiting, taken, done, let_go) and the step it became.' + REVIEWED, {
+  t('edit_memory', 'Change one vault item: its words (reviewed again), kind, name, people, placement (stage or track, with fit; null stage and track unlinks it: saved for later) or, for an idea, status (waiting, taken, done, let_go) and the step it became.' + REVIEWED, {
     id: z.string().min(1).max(64), text: z.string().max(4000).optional(), kind: kind.optional(), name: z.string().max(120).nullable().optional(),
     people: z.array(z.string().max(120)).max(10).optional(), stage: z.string().nullable().optional(), track: z.string().nullable().optional(),
     fit: z.string().max(240).optional(), status: z.enum(IDEA_STATUSES).optional(), step: z.string().nullable().optional().describe('the path step an idea became'),

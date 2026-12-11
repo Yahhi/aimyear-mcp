@@ -1,5 +1,5 @@
 ---
-version: 2026-12-10.1
+version: 2026-12-11.1
 jev_min_confidence: 0.85
 min_session_minutes: 2
 max_entry_minutes: 960
@@ -228,8 +228,10 @@ ask: boolean
 yes: It is about the aim or the way to it: an idea for reaching the aim, a person who matters for it (a buyer, a partner, a lead, someone who helps), a decision about the aim or the path and why, or a note the person wants back when working toward the aim.
 no: It is not about the aim: app design or code details, a project's docs, an unrelated to-do, shopping, private matters that do not touch the aim.
 
-The vault keeps only what serves the aim (rule method.thematic). Off-topic content is not
-stored: the answer says where it belongs instead.
+The vault keeps everything the person gives it: nothing they ask to keep is refused for being
+off the aim. The answer decides only where it goes: an item about the aim may be placed on the
+path (rule vault.placement); an item that is not about the aim is saved for later, never placed,
+and never comes up in get_brief.
 
 ### vault.kind
 level: jev
@@ -246,9 +248,10 @@ level: model
 adjustable: emphasis
 when: vault, verdict
 
-An item is placed on the one open stage where acting on it would help the aim most, not
-necessarily the current one, with one line on when it comes back and why ("Comes up in
-"First five": a referral offer can bring the first buyers"). The caller's AI may place it
+An item is linked to an open stage only when acting on it would clearly help that stage (not
+necessarily the current one), with one line on when it comes back and why ("Comes up in
+"First five": a referral offer can bring the first buyers"). When no open stage needs it yet,
+it is not linked: it is saved for later. The caller's AI may place it
 itself (free); AimYear's own placement is a reasoned answer (rule answer.free_line: Pro).
 An item whose stage closed before it was used is placed again. Never call an idea bad.
 

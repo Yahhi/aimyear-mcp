@@ -5,10 +5,10 @@
  */
 import { randomUUID } from 'node:crypto';
 import { addDays, atLocal, isValidDate, isoWeekday, localDate, weekStart } from '../dates.js';
-import { done, needsChanges, refused, saved, type Change, type Reply } from './envelope.js';
+import { done, needsChanges, refused, saved, type Change, type Reply, type ReviewedBy } from './envelope.js';
 import { Gate, type GateContext } from './gate/gate.js';
 import { correctionSpec, entrySpec, normWhat, settingsSpec, shapeSpec, startSpec, type EntryDraft, type SettingsDraft, type ShapeDraft } from './gate/specs.js';
-import { aimSpec, itemEditSpec, memorySpec, pathSpec, progressSpec, softStarts, type AimDraft, type ItemEdit, type PathDraft, type PathInput } from './gate/specs-path.js';
+import { aimSpec, itemEditSpec, memorySpec, pathSpec, progressSpec, softStarts, type AimDraft, type ItemEdit, type MemoryDraft, type PathDraft, type PathInput } from './gate/specs-path.js';
 import { aimPace, currentStages, nextStepOf, pathView } from './path.js';
 import { weekFacts, weekSentence } from './days.js';
 import { reasoned, type ProCheck, type ReasonedResult } from './pro-line.js';
@@ -725,21 +725,33 @@ export class V4Service {
 
   // ---------- the aim vault (step 3) ----------
 
-  /** Store anything about the aim; off-topic content is redirected by the gate. Placement: the caller's (free) or AimYear's (Pro). */
+  /**
+   * Keep what the person gives (rule vault.on_topic: nothing is refused for being off the aim).
+   * Placement: the caller's (free) or AimYear's (Pro), only where a stage needs it; otherwise
+   * it is saved for later. An item off the aim is saved for later and never placed.
+   */
   async remember(a: { text: string; kind?: VaultKind; name?: string; people?: string[]; stage?: string; track?: string; fit?: string; source?: VaultItem['source']; id?: string }): Promise<Reply> {
     if (a.id !== undefined && !/^[A-Za-z0-9_.:-]{6,64}$/.test(a.id)) return needsChanges([{ field: 'id', problem: 'id is 6 to 64 letters, digits, - _ . or :', example: 'idea-2026-12-07-1' }]);
-    if (a.id) { const seen = await this.store.getVaultItem(a.id); if (seen) return done(`Already in the vault: ${quote(seen.text)}.`, { item: itemViews([seen], await this.store.getPath())[0] }); }
+    if (a.id) { const seen = await this.store.getVaultItem(a.id); if (seen) return done(`Already saved: ${quote(seen.text)}.`, { item: itemViews([seen], await this.store.getPath())[0] }); }
     const ctx = await this.context();
     const path = await this.store.getPath();
-    const r = await this.gate.review(memorySpec(this.rules, { tool: 'remember', path, askKind: !a.kind }), { text: a.text, kind: a.kind, name: a.name ?? null, people: a.people ?? [], stage: a.stage ?? null, track: a.track ?? null, fit: a.fit }, ctx);
-    if (!r.ok) return r.reply;
-    const f = r.fields;
+    const draft = { text: a.text, kind: a.kind, name: a.name ?? null, people: a.people ?? [], stage: a.stage ?? null, track: a.track ?? null, fit: a.fit };
+    const r = await this.gate.review(memorySpec(this.rules, { tool: 'remember', path, askKind: !a.kind }), draft, ctx);
+    let f: MemoryDraft, changes: Change[] = [], judged_by: VaultItem['judged_by'], reviewed_by: ReviewedBy | undefined;
+    if (r.ok) ({ fields: f, changes, judged_by, reviewed_by } = r);
+    else if (r.reply.result === 'refused' && r.reply.belongs) {
+      // A reviewer that still redirects an item off the aim: it is kept anyway, for later.
+      f = { ...draft, text: a.text.replace(/\s+/g, ' ').trim(), kind: a.kind ?? 'note', stage: null, track: null, aside: true };
+      judged_by = (r.reply.reviewed_by?.level ?? 'none') as VaultItem['judged_by'];
+      reviewed_by = r.reply.reviewed_by;
+    } else return r.reply;
     const nowIso = this.now().toISOString();
     const item: VaultItem = {
       id: a.id ?? randomUUID().slice(0, 12), kind: f.kind!, text: f.text, name: f.name ?? null, source: a.source ?? 'agent',
       stage: f.stage ?? null, track: f.track ?? null, fit: f.fit ?? '', placed_by: f.stage || f.track ? 'agent' : null,
-      people: f.people ?? [], status: f.kind === 'idea' ? 'waiting' : null, step: null, judged_by: r.judged_by, created_at: nowIso, updated_at: nowIso,
+      people: f.people ?? [], status: f.kind === 'idea' ? 'waiting' : null, step: null, judged_by, created_at: nowIso, updated_at: nowIso,
     };
+    if (f.aside) Object.assign(item, { stage: null, track: null, fit: 'Kept for later: it is not about the aim.', placed_by: 'ai' });
     if (item.placed_by === 'agent' && !item.fit) {
       const st = path.stages.find(x => x.id === item.stage);
       item.fit = st ? `Comes up in "${st.title}".` : `For the track ${path.tracks.find(t => t.id === item.track)?.title ?? ''}.`;
@@ -748,9 +760,12 @@ export class V4Service {
     let placing: ReasonedResult<number> | null = null;
     if (!item.placed_by && path.stages.some(s => isOpen(s.status))) placing = await this.placeItems([item], path, ctx);
     const v = itemViews([item], path)[0];
-    const unplacedWords = placing && !placing.available ? ' Not placed on the path: place it with edit_memory (stage, fit), or AimYear places it with Pro.' : '';
-    return saved(`Remembered ${item.kind === 'idea' ? 'an idea' : `a ${item.kind}`}: ${quote(item.text)}. ${whereWords(v)}${v.fit && v.state !== 'unplaced' ? ` ${v.fit}` : ''}${unplacedWords}`.replace(/\s+/g, ' ').trim(), r.changes,
-      { item: v, ...(placing && !placing.available ? { placement: placing } : {}) }, r.reviewed_by);
+    const what = item.kind === 'idea' ? 'an idea' : `a ${item.kind}`;
+    const where = f.aside ? 'Kept for later: it is not about the aim, so AimYear will not bring it up.'
+      : placing && !placing.available ? 'Not linked to a stage: link it with edit_memory (stage, fit), or AimYear links it with Pro.'
+        : linkWords(v);
+    return saved(`Saved ${what}: ${quote(item.text)}. ${where}`.replace(/\s+/g, ' ').trim(), changes,
+      { item: v, ...(placing && !placing.available ? { placement: placing } : {}) }, reviewed_by);
   }
 
   /**
@@ -762,7 +777,7 @@ export class V4Service {
       const current = currentStageIds(path);
       const out = await this.gate.reason({
         uid: this.store.uid, tool: 'remember', what: 'place', tier: 'haiku', style: ctx.style,
-        task: `Place each vault item on the path (rule vault.placement). Choose the ONE open stage where acting on it would help the aim most: the stage it belongs to, not necessarily the current one. Use null only when no stage fits. "fit" is one short line in the language of the item that says when it comes back and why, starting with the stage: 'Comes up in "First five": a referral offer can bring the first buyers.' Answer with every id given, and stage ids exactly as given.`,
+        task: `Decide for each vault item whether to link it to a stage of the path (rule vault.placement). Link it to the ONE open stage where acting on it would clearly help, not necessarily the current one. When no open stage needs it yet, answer stage null: it is saved for later. "fit" is one short line in the language of the item: for a linked item, when it comes back and why, starting with the stage ('Comes up in "First five": a referral offer can bring the first buyers.'); for null, why it waits ('For later: no stage needs a launch banner yet.'). Answer with every id given, and stage ids exactly as given.`,
         input: {
           aim: ctx.aim ? { title: ctx.aim.title, metric: ctx.aim.metric ?? null, why: ctx.aim.why ?? null } : null,
           tracks: path.tracks.map(t => ({ title: t.title, reach: t.reach })),
@@ -792,7 +807,7 @@ export class V4Service {
   async recall(a: { query?: string; kind?: VaultKind; stage?: string; person?: string; include?: 'open' | 'all' }): Promise<Reply> {
     const path = await this.store.getPath();
     let items = await this.store.listVault();
-    const loose = items.filter(v => needsPlacing(v, path) && v.placed_by !== 'agent').sort((x, y) => x.created_at.localeCompare(y.created_at)).slice(0, 8);
+    const loose = items.filter(v => needsPlacing(v, path) && (v.placed_by === null || (v.placed_by === 'ai' && v.stage !== null))).sort((x, y) => x.created_at.localeCompare(y.created_at)).slice(0, 8);
     if (loose.length && path.stages.some(s => isOpen(s.status))) {
       const r = await this.placeItems(loose, path, await this.context());
       if (r.available && r.value) items = await this.store.listVault();
@@ -847,7 +862,7 @@ export class V4Service {
       if (item.kind === 'idea' && item.status === null) item.status = 'waiting';
       if (item.kind !== 'idea') Object.assign(item, { status: null, step: null });
       if (placing) {
-        if (!f.stage && !f.track) Object.assign(item, { stage: null, track: null, fit: f.fit ?? '', placed_by: null });
+        if (!f.stage && !f.track) Object.assign(item, { stage: null, track: null, fit: f.fit || 'Saved for later.', placed_by: 'agent' });
         else {
           const st = f.stage ? path.stages.find(x => x.id === f.stage) : null;
           Object.assign(item, { stage: f.stage ?? null, track: f.track ?? null, fit: f.fit || (st ? `Comes up in "${st.title}".` : ''), placed_by: 'agent' });
@@ -856,7 +871,7 @@ export class V4Service {
       if (textChanged) item.judged_by = r.judged_by;
       reviewed_by = r.reviewed_by;
       changes.push(...r.changes);
-      said.push(textChanged ? 'Updated the words.' : placing ? 'Placed.' : 'Updated.');
+      said.push(textChanged ? 'Updated the words.' : placing ? (item.stage || item.track ? 'Linked.' : 'Unlinked: saved for later.') : 'Updated.');
     } else if (a.fit !== undefined) { item.fit = normWhat(a.fit).slice(0, 240); said.push('Updated why it fits.'); }
     if (!said.length) return needsChanges([{ field: 'text', problem: 'Say what changes: text, kind, name, people, stage/track with fit, or (ideas) status and step.', example: '{"status": "let_go"}' }]);
     item.updated_at = this.now().toISOString();
@@ -864,7 +879,7 @@ export class V4Service {
     // New words from someone who did not place it: AimYear places it again (Pro).
     if (textChanged && !placing && item.placed_by !== 'agent' && (item.kind !== 'idea' || item.status === 'waiting')) await this.placeItems([item], path, ctx);
     const v = itemViews([item], path)[0];
-    return saved(`${said.join(' ')} ${quote(item.text)}.${v.state === 'fits_now' || v.state === 'waiting' ? ` ${whereWords(v)}` : ''}`, changes, { item: v }, reviewed_by);
+    return saved(`Saved. ${said.join(' ')} ${quote(item.text)}.${v.state === 'fits_now' || v.state === 'waiting' ? ` ${linkWords(v)}` : ''}`, changes, { item: v }, reviewed_by);
   }
 
   async forget(id: string): Promise<Reply> {
@@ -1123,10 +1138,12 @@ function replacementWords(p: unknown) {
   return ' Ask the person what replaces it (a different way to the same stage, on the hard part), then add it with set_path.';
 }
 
-function whereWords(v: ItemView) {
-  if (v.state === 'fits_now') return `It fits now: the current stage is "${v.stage!.title}".`;
-  if (v.state === 'waiting' && v.stage) return `It comes up when "${v.stage.title}" is the current stage${v.track ? ` of ${v.track.title}` : ''}.`;
-  if (v.state === 'waiting' && v.track) return `It waits in the track ${v.track.title}.`;
+/** Where a saved item went: linked to a stage, or kept for later. */
+function linkWords(v: ItemView) {
+  if (v.state === 'fits_now') return `Linked to the current stage "${v.stage!.title}".${v.fit ? ` ${v.fit}` : ''}`;
+  if (v.state === 'waiting' && v.stage) return `Linked to "${v.stage.title}": it comes up when that stage is current${v.track ? ` in ${v.track.title}` : ''}.`;
+  if (v.state === 'waiting' && v.track) return `Linked to the track ${v.track.title}.`;
+  if (v.state === 'unplaced') return `Not linked to a stage: kept for later.${v.fit && !/^comes up/i.test(v.fit) ? ` ${v.fit}` : ''}`;
   return '';
 }
 

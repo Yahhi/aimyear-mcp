@@ -27,20 +27,62 @@ test('remember: an idea on topic is kept; JEV sets the kind; the caller\'s place
   assert.equal(r.item.kind, 'idea');
   assert.equal(r.item.state, 'waiting');
   assert.equal(r.item.placed_by, 'agent');
-  assert.match(r.speak, /comes up when "First 5 paying customers" is the current stage/);
+  assert.match(r.speak, /^Saved an idea: /);
+  assert.match(r.speak, /Linked to "First 5 paying customers": it comes up when that stage is current/);
   assert.equal([...s.store.vault.values()][0].status, 'waiting');
 });
 
-test('remember: off-topic content is redirected with where it belongs, not stored', async () => {
-  const s = await withPath();
+test('remember: content off the aim is saved anyway, for later, never placed', async () => {
+  const reviewer = new FakeReviewer({ haiku: () => modelOut({ decision: 'refuse', reason: 'This is a code detail of the app, not about the aim.', belongs: 'the project\'s docs or code comments', broken_rules: ['vault.on_topic'] }) });
+  const s = await withPath({ reviewer, isPro: true });
   (s.gate as any).deps.jev = new FakeJev(id => id === 'kind' ? pick('note', 0.6) : no(0.9));
-  (s.gate as any).deps.reviewer = new FakeReviewer({ haiku: () => modelOut({ decision: 'refuse', reason: 'This is a code detail of the app, not about the aim.', belongs: 'the project\'s docs or code comments', broken_rules: ['vault.on_topic'] }) });
   const r = await s.svc.remember({ text: 'The Flutter router should use go_router 14 with a ShellRoute for the tabs' }) as any;
-  assert.equal(r.result, 'refused');
-  assert.equal(r.belongs, 'the project\'s docs or code comments');
-  assert.match(r.speak, /It belongs in the project's docs/);
-  assert.equal(s.store.vault.size, 0);
-  assert.deepEqual(s.log.records.at(-1)!.rules_broken, ['vault.on_topic']);
+  assert.equal(r.result, 'done');
+  assert.match(r.speak, /^Saved a note: /);
+  assert.match(r.speak, /Kept for later: it is not about the aim/);
+  assert.equal(r.item.state, 'unplaced');
+  assert.equal(s.store.vault.size, 1);
+  // recall does not try to place it again
+  const before = reviewer.calls.length;
+  await s.svc.recall({});
+  assert.equal(reviewer.calls.length, before);
+});
+
+test('remember: a sure "not about the aim" from JEV saves it for later with no model call', async () => {
+  const reviewer = new FakeReviewer({});
+  const s = await withPath({ reviewer, isPro: true });
+  (s.gate as any).deps.jev = new FakeJev(id => id === 'kind' ? pick('idea') : no());
+  const r = await s.svc.remember({ text: 'Add an idea with an image in the desktop app' }) as any;
+  assert.equal(r.result, 'done');
+  assert.match(r.speak, /^Saved an idea: .*Kept for later/);
+  assert.equal(reviewer.calls.length, 0);
+});
+
+test('remember: AimYear keeps an idea no stage needs yet for later', async () => {
+  const reviewer = new FakeReviewer({ haiku: c => ({ placements: [{ id: (c as any).input.items[0].id, stage: null, fit: 'For later: no stage needs it yet.' }] }) });
+  const s = await withPath({ reviewer, isPro: true });
+  (s.gate as any).deps.jev = vaultJev('idea');
+  const r = await s.svc.remember({ text: 'A podcast tour in the spring' }) as any;
+  assert.equal(r.item.state, 'unplaced');
+  assert.match(r.speak, /^Saved an idea: .*Not linked to a stage: kept for later\. For later: no stage needs it yet\./);
+  const n = reviewer.calls.length;
+  await s.svc.recall({});
+  assert.equal(reviewer.calls.length, n);
+});
+
+test('edit_memory: unlinking keeps it for later, and AimYear does not link it again', async () => {
+  const reviewer = new FakeReviewer({ haiku: c => ({ placements: (c as any).input.items.map((i: any) => ({ id: i.id, stage: (c as any).input.stages[0].id, fit: 'Comes up now.' })) }) });
+  const s = await withPath({ reviewer, isPro: true });
+  (s.gate as any).deps.jev = vaultJev('idea');
+  const r = await s.svc.remember({ text: 'A launch-day banner with an offer code', id: 'banner-0001' }) as any;
+  assert.equal(r.item.state, 'fits_now');
+  const e = await s.svc.editMemory({ id: 'banner-0001', stage: null, track: null }) as any;
+  assert.match(e.speak, /^Saved\. Unlinked: saved for later\./);
+  assert.equal(e.item.state, 'unplaced');
+  const n = reviewer.calls.length;
+  await s.svc.recall({});
+  assert.equal(reviewer.calls.length, n);
+  assert.equal(s.store.vault.get('banner-0001')!.stage, null);
 });
 
 test('remember without a placement: free waits unplaced (no model call); Pro is placed by AimYear on an open stage only', async () => {
@@ -53,7 +95,7 @@ test('remember without a placement: free waits unplaced (no model call); Pro is 
   let r = await free.svc.remember({ text: 'A referral offer: one free month for each friend who buys' }) as any;
   assert.equal(r.item.state, 'unplaced');
   assert.deepEqual(r.placement, { available: false, pro_required: true, feature: 'place_idea' });
-  assert.match(r.speak, /place it with edit_memory/);
+  assert.match(r.speak, /link it with edit_memory/);
   assert.equal(reviewer.calls.length, 0);
 
   const pro = await withPath({ reviewer, isPro: true });
@@ -134,7 +176,7 @@ test('edit_memory: new words pass the gate again; forget deletes; a retried reme
   (s.gate as any).deps.jev = vaultJev('idea');
   const r0 = await s.svc.remember({ text: 'A referral offer', id: 'idea-abc-1' }) as any;
   const again = await s.svc.remember({ text: 'A referral offer', id: 'idea-abc-1' }) as any;
-  assert.match(again.speak, /Already in the vault/);
+  assert.match(again.speak, /Already saved/);
   assert.equal(s.store.vault.size, 1);
   const calls = (s.gate as any).deps.jev.calls.length;
   const r = await s.svc.editMemory({ id: r0.item.id, text: 'A referral offer: one free month per friend who buys' }) as any;
