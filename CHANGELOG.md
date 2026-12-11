@@ -2,6 +2,14 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.22.0 (v4): a move that says the aim's number moved offers the new total (her report, 2026-12-10).
+- **`add_entry` and `stop_work` check whether the work moved the aim's number** ("Joey paid 97 USD"
+  for a money aim). One Haiku call, only for a counted aim and words with a number in them. When it
+  did, the reply has `progress_suggestion: { target: "aim", value, date, note }` (the new total; a
+  per-month metric starts again in a new month) and `speak` says so. Nothing is counted until the
+  person agrees: `record_progress` with that value. Before, her move about money received was
+  recorded and the aim stayed at 0.
+
 0.21.0 (v4): a path change is judged only where it changes; suggested ideas (her asks, 2026-12-10).
 - **`set_path` (and `POST /path/apply`) judges only what the write adds or changes.** The reviewer
   sees the new or changed stages and steps marked `"changed": true` and reads the rest as context.

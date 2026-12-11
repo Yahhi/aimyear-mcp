@@ -58,6 +58,10 @@ const publicWords = (s: V4Settings) => {
 const ROUTINE_MATCH_TASK = `"work" is one entry of the person's record: work they just finished, in their own words (spoken words may be misheard: "cloud code" can be Claude Code). "routines" are their small daily steps that are still open today.
 List each routine this work did: the work names the same place, channel or action (a comment on that subreddit, the video that was posted). Level full when the routine as written was done, minimum when only its bad-day minimum was. A routine the work does not mention is not done: never guess. Answer {"done": [{"id": "...", "level": "full"}]}, or {"done": []}.`;
 const ROUTINE_MATCH_SCHEMA = { type: 'object', additionalProperties: false, required: ['done'], properties: { done: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'level'], properties: { id: { type: 'string' }, level: { type: 'string', enum: ['full', 'minimum'] } } } } } };
+const NUMBER_TASK = `"work" is one entry of the person's record, in their own words. "aim" is their aim with its metric (what is counted), its target and its number now ("value", null when nothing was recorded yet, with "last" the date and note of the latest value).
+Decide whether this work says the aim's number moved: money received for a money metric, users who signed up or paid for a users metric, and so on, in the metric's own terms. Planning, trying, asking or sending is not the number moving; only a result that the metric counts is. When it moved, "value" is the aim's number after it: a total, in the metric's unit. Add what the work reports to the number now, unless the metric counts per period ("in one calendar month") and "last" is from an earlier period: then start from 0 for this period. Never invent an amount the work does not give. "note" is one short line of what moved it, in the person's words ("Joey paid 97 USD"). Answer {"moved": false, "value": null, "note": ""} when it did not move.`;
+const NUMBER_SCHEMA = { type: 'object', additionalProperties: false, required: ['moved', 'value', 'note'], properties: { moved: { type: 'boolean' }, value: { type: ['number', 'null'] }, note: { type: 'string' } } };
+const numberWords = (n: { value: number; note: string } | null, metric?: string) => n ? ` It says the aim's number moved: ${n.value} ${metric ?? ''} (${n.note}). It is not counted yet: record_progress with value ${n.value} counts it.`.replace(/ +\(/, ' (') : '';
 const tickedWords = (t: { title: string; level: string }[]) => t.length ? ` Ticked ${t.map(x => `"${x.title}"${x.level === 'minimum' ? ' (the minimum)' : ''}`).join(' and ')}.` : '';
 
 /** An entry as tools show it. */
@@ -190,11 +194,11 @@ export class V4Service {
     if (r.fields.minutes === null) r.fields.ended_at = null;
     const entry = this.entryFrom(randomUUID().slice(0, 12), r.fields, r.judged_by, r.judged_by === 'code' && !ctx.aim ? 'No aim set yet, so nothing counts toward it.' : r.rationale);
     await this.store.saveEntry(entry);
-    const [after, ticked] = await Promise.all([this.afterEntry(entry, ctx.settings), opts.routines === false ? [] : this.tickRoutinesFrom(entry)]);
+    const [after, ticked, moved] = await Promise.all([this.afterEntry(entry, ctx.settings), opts.routines === false ? [] : this.tickRoutinesFrom(entry), this.numberFrom(entry, ctx.aim)]);
     const w = await this.weekLine(ctx.settings, ctx.today);
     const quiet = ctx.settings.tracking !== 'time';
-    return saved(`Recorded ${entry.minutes === null ? 'a move' : 'a session'} for ${entry.date}: "${entry.what}", ${judgedWords(entry)}. ${weekSentence(w)}${tickedWords(ticked)}${after ? ` ${after.speak}` : ''}`, r.changes,
-      { entry: view(entry, quiet), week: w, ...(ticked.length ? { routines_ticked: ticked.map(t => t.id) } : {}), ...(after?.data ?? {}), ...(quiet ? { quiet_numbers: true } : {}) }, r.reviewed_by);
+    return saved(`Recorded ${entry.minutes === null ? 'a move' : 'a session'} for ${entry.date}: "${entry.what}", ${judgedWords(entry)}. ${weekSentence(w)}${tickedWords(ticked)}${numberWords(moved, ctx.aim?.metric)}${after ? ` ${after.speak}` : ''}`, r.changes,
+      { entry: view(entry, quiet), week: w, ...(ticked.length ? { routines_ticked: ticked.map(t => t.id) } : {}), ...(moved ? { progress_suggestion: { target: 'aim', value: moved.value, date: entry.date, note: moved.note } } : {}), ...(after?.data ?? {}), ...(quiet ? { quiet_numbers: true } : {}) }, r.reviewed_by);
   }
 
   /**
@@ -225,6 +229,30 @@ export class V4Service {
       await this.store.savePlan(plan);
       return hits;
     } catch (err) { console.error('[v4 entry] routine ticks failed', (err as Error).message); return []; }
+  }
+
+  /**
+   * Whether the work says the aim's number moved ("Joey paid 97 USD" for a money aim; her
+   * report 2026-12-10: the move was recorded and the number stayed at 0). One Haiku call, only
+   * for a counted aim and work that has a number in it; it is a suggestion, never saved here:
+   * the reply carries progress_suggestion and the person counts it (record_progress). Never
+   * fails the write it follows.
+   */
+  private async numberFrom(e: Entry, aim: V4Aim | null): Promise<{ value: number; note: string } | null> {
+    try {
+      if (!this.gate.hasReviewer || !aim || aim.kind !== 'count' || e.toward_aim === false || !/\d/.test(e.what)) return null;
+      const last = (await this.store.listProgress('aim')).at(-1);
+      const out = await this.gate.reason({
+        uid: this.store.uid, tool: 'entry/aim_number', what: 'aim_number', tier: 'haiku', task: NUMBER_TASK, schema: NUMBER_SCHEMA,
+        input: { work: e.what, date: e.date, aim: { title: aim.title, metric: aim.metric ?? null, target: aim.target ?? null, value: aim.value ?? null, last: last ? { date: last.date, note: last.note } : null } },
+        parse: j => {
+          const o = (j ?? {}) as { moved?: unknown; value?: unknown; note?: unknown };
+          if (typeof o.moved !== 'boolean') return null;
+          return o.moved && typeof o.value === 'number' && Number.isFinite(o.value) && o.value !== (aim.value ?? null) ? { value: o.value, note: typeof o.note === 'string' ? o.note.trim().slice(0, 200) : '' } : { value: NaN, note: '' };
+        },
+      });
+      return out && Number.isFinite(out.value) ? out : null;
+    } catch (err) { console.error('[v4 entry] aim number check failed', (err as Error).message); return null; }
   }
 
   /** The after-entry hook never fails the write it follows. */
@@ -414,11 +442,11 @@ export class V4Service {
     const stopped = await this.store.stopSession(s.id, entry, nowIso);
     if (!stopped) return done(`"${s.what}" was already stopped.`, { stopped: s.id });
     await this.afterTimer();
-    const [after, ticked] = await Promise.all([this.afterEntry(entry, ctx.settings), this.tickRoutinesFrom(entry)]);
+    const [after, ticked, moved] = await Promise.all([this.afterEntry(entry, ctx.settings), this.tickRoutinesFrom(entry), this.numberFrom(entry, ctx.aim)]);
     const w = await this.weekLine(ctx.settings, ctx.today);
     const quiet = ctx.settings.tracking !== 'time';
     const len = quiet || entry.minutes === null ? '' : ` (${entry.minutes} min)`;
-    return saved(`Stopped and recorded${len}: "${entry.what}", ${judgedWords(entry)}. ${weekSentence(w)}${tickedWords(ticked)}${after ? ` ${after.speak}` : ''}`, r.changes, { entry: view(entry, quiet), week: w, ...(ticked.length ? { routines_ticked: ticked.map(t => t.id) } : {}), ...(after?.data ?? {}), ...(quiet ? { quiet_numbers: true } : {}) }, r.reviewed_by);
+    return saved(`Stopped and recorded${len}: "${entry.what}", ${judgedWords(entry)}. ${weekSentence(w)}${tickedWords(ticked)}${numberWords(moved, ctx.aim?.metric)}${after ? ` ${after.speak}` : ''}`, r.changes, { entry: view(entry, quiet), week: w, ...(ticked.length ? { routines_ticked: ticked.map(t => t.id) } : {}), ...(moved ? { progress_suggestion: { target: 'aim', value: moved.value, date: entry.date, note: moved.note } } : {}), ...(after?.data ?? {}), ...(quiet ? { quiet_numbers: true } : {}) }, r.reviewed_by);
   }
 
   // ---------- the week's shape ----------

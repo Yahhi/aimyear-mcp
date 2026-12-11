@@ -188,3 +188,6 @@ export function setup(o: { cache?: GateCache | null; jev?: Decider | null; revie
 
 /** JEV that is sure the entry is toward the aim, concrete and hard. */
 export const sureJev = () => new FakeJev(id => id === 'step' ? pick('none') : yes());
+
+/** Reviewer calls other than the after-save check of the aim's number (src/v4/service.ts numberFrom). */
+export const gateCalls = (r: FakeReviewer) => r.calls.filter(c => !/the aim's number moved/.test(c.system));

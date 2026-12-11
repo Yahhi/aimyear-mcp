@@ -1,7 +1,7 @@
 /** The gate's four levels, cheapest first (proposals/backend-redesign.md, "The gate"), with fake JEV and Claude. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FakeJev, FakeReviewer, modelOut, no, pick, setup, sureJev, yes } from './v4-fakes.js';
+import { FakeJev, FakeReviewer, modelOut, no, pick, setup, sureJev, yes , gateCalls } from './v4-fakes.js';
 import { DECISIONS, modelSchema } from '../src/v4/gate/gate.js';
 
 const CONCRETE = 'Emailed 3 founders from the waitlist about a pilot; 1 replied';
@@ -25,7 +25,7 @@ test('level 2, JEV: a confident "fits" is stored at once, without Claude', async
   const { svc, store, log } = setup({ jev, reviewer });
   const r = await svc.addEntry({ what: CONCRETE });
   assert.equal(r.result, 'done');
-  assert.equal(reviewer.calls.length, 0, 'Haiku is asked only after JEV');
+  assert.equal(gateCalls(reviewer).length, 0, 'Haiku is asked only after JEV');
   const e = [...store.entries.values()][0];
   assert.equal(e.toward_aim, true);
   assert.equal(e.hard, true);
@@ -216,22 +216,22 @@ test('working style hook: the threshold and the model addition reach the levels,
   const { svc, store, log } = setup({ jev, reviewer, styles, stylesEnabled: true });
   store.settings!.style = { id: 'davinci', version: 2 };
   assert.equal((await svc.addEntry({ what: CONCRETE })).result, 'done');
-  assert.equal(reviewer.calls.length, 0, '0.7 passes the style\'s 0.6 threshold');
+  assert.equal(gateCalls(reviewer).length, 0, '0.7 passes the style\'s 0.6 threshold');
   assert.deepEqual(log.records[0].style, { id: 'davinci', version: 2 });
 
   // The same answers without the style go up to Haiku, which receives no style text.
   const plain = setup({ jev, reviewer, styles, stylesEnabled: false });
   plain.store.settings!.style = { id: 'davinci', version: 2 };
   await plain.svc.addEntry({ what: CONCRETE });
-  assert.equal(reviewer.calls.length, 1);
-  assert.equal(reviewer.calls[0].extra, undefined);
+  assert.equal(gateCalls(reviewer).length, 1);
+  assert.equal(gateCalls(reviewer)[0].extra, undefined);
   assert.equal(plain.log.records[0].style, null, 'styles are off by default');
 
   // With the flag on, Haiku gets the addition after the cached rules.
   const strict = setup({ jev: new FakeJev(() => yes(0.5)), reviewer, styles, stylesEnabled: true });
   strict.store.settings!.style = { id: 'davinci', version: 2 };
   await strict.svc.addEntry({ what: CONCRETE });
-  assert.match(reviewer.calls[1].extra!, /Praise sketches before finished work/);
+  assert.match(gateCalls(reviewer)[1].extra!, /Praise sketches before finished work/);
 });
 
 test('the gate log keeps levels, models, cost and rules version, never the words of the write', async () => {
