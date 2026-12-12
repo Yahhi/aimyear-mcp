@@ -256,7 +256,9 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
   app.post('/tick/:token', async (req, res) => {
     if (!tokens.has(String(req.params.token))) { res.status(401).json({ error: 'unauthorized' }); return; }
     try {
-      const result = await tick(notifications(), new Date(), undefined, { reviews: reviewDeps });
+      // AIMYEAR_WEEKLY_EMAIL=off: the weekly email moved to the v4 service (docs/v4-cutover.md step 5);
+      // a due one is dropped here, gift emails still go out.
+      const result = await tick(notifications(), new Date(), undefined, { reviews: process.env.AIMYEAR_WEEKLY_EMAIL === 'off' ? undefined : reviewDeps });
       if (result.processed) console.error('[tick]', JSON.stringify(result));
       // Gift emails (src/gift.ts). Their own try: a mail problem never fails the tick.
       if (giftDeps) {

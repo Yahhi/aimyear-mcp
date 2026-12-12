@@ -19,6 +19,9 @@ email, the recipient gets it on the chosen day; `GET /gift/redeem` and `POST /gi
 RevenueCat for the signed-in account. Errors carry `code` (`invalid_code`,
 `already_redeemed`, `refunded`, `busy`, `already_pro`). An app sees the gift as ordinary Pro.
 
+0.16.1: `AIMYEAR_WEEKLY_EMAIL=off` stops this service's weekly review email (it moved to v4,
+2026-12-12); gift emails are unaffected.
+
 0.16.0: MCP protocol revision 2026-07-28 next to 2025-06-18 and 2025-11-25, and the /aim
 skill through Skills over MCP. A client that speaks 2026-07-28 (Claude Code 2.1.331+) gets
 `server/discover` and the `io.modelcontextprotocol/skills` extension: `skills/list` and
