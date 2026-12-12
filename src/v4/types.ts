@@ -189,7 +189,8 @@ export type Weekday = (typeof WEEKDAYS)[number];
 export interface ShapeBlock { kind: 'busy' | 'free' | 'aim_meeting'; from: string; to: string; title?: string }
 export interface WeekBlock extends ShapeBlock { days: Weekday[] }
 /** v4/.../users/{uid}/shape/week */
-export interface WeekShape { blocks: WeekBlock[]; updated_at: string }
+/** days_off: weekdays the person does not work toward the aim; no morning push on them (docs/notifications.md). */
+export interface WeekShape { blocks: WeekBlock[]; days_off?: Weekday[]; updated_at: string }
 export const DAY_LEVELS = ['lighter', 'usual', 'fuller', 'none'] as const;
 export type DayLevel = (typeof DAY_LEVELS)[number];
 /** v4/.../users/{uid}/day_shapes/{date}: an optional change for one day. */

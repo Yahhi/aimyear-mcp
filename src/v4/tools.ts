@@ -153,8 +153,9 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
     end_at: z.string().optional().describe('when it ended, ISO 8601 with offset, if not now'),
   }, a => s.stopWork(a));
 
-  t('describe_week', 'Save the person\'s usual week from their own words, once: busy time (stored without titles), free blocks, and meetings toward the aim (with their titles). Replaces the earlier description.' + REVIEWED, {
-    blocks: z.array(z.object({ days: z.array(z.enum(WEEKDAYS)).describe('mon … sun'), kind: blockKind, from: hhmm, to: hhmm, title })).max(60),
+  t('describe_week', 'Save the person\'s usual week from their own words, once: busy time (stored without titles), free blocks, meetings toward the aim (with their titles), and days off (no morning push on them). Each part given replaces the earlier one; a part left out is kept.' + REVIEWED, {
+    blocks: z.array(z.object({ days: z.array(z.enum(WEEKDAYS)).describe('mon … sun'), kind: blockKind, from: hhmm, to: hhmm, title })).max(60).optional(),
+    days_off: z.array(z.enum(WEEKDAYS)).max(7).optional().describe('days the person does not work toward the aim, e.g. ["sat", "sun"]; [] clears them'),
   }, a => s.describeWeek(a));
 
   t('describe_day', 'An optional change for one day (today by default, up to 14 days ahead): lighter, usual, fuller or none, and/or the day\'s free and busy blocks from your own calendar. Never a daily questionnaire: only when the day differs from the usual week.' + REVIEWED, {

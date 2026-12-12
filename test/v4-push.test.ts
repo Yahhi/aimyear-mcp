@@ -219,3 +219,62 @@ test('get_brief queues nothing (it is read-only); an entry or a settings change 
   assert.ok(pending.items.get(morningPendingId('u1')), 'a settings change queues the nudges again');
   assert.equal(pending.items.get(reviewPendingId('u1')), undefined, 'the email stays off when turned off');
 });
+
+test('morning push: none on a day off or a day marked none; none when today\'s main step is done; a step ticked today is not pushed', async () => {
+  const { V4Plans } = await import('../src/v4/plan.js');
+  const thu = new Date('2026-12-10T07:00:30Z');
+  const fresh = async () => {
+    const w = world();
+    w.store.setSteps([{ id: 's1', title: 'Submit the app to store review', status: 'todo' }, { id: 's2', title: 'Pitch the Digital Trends roundup author', status: 'todo' }]);
+    await registerDevice(w.svc, w.deps, { token: 'android-token-1', platform: 'android' }, NOW);
+    w.pending.items.delete(standupPendingId('u1')); w.pending.items.delete(sundayPendingId('u1'));
+    w.sender.multi = [];
+    return w;
+  };
+  const morning = (w: Awaited<ReturnType<typeof fresh>>) => w.sender.multi.filter(m => m.data?.kind === 'morning');
+
+  // Thursday is a day off: nothing, and the next morning is queued.
+  let w = await fresh();
+  assert.equal((await w.svc.describeWeek({ days_off: ['thu', 'sat'] }) as any).result, 'done');
+  w.setNow(thu);
+  assert.match((await w.svc.getBrief() as any).speak, /Today is a day off/);
+  await v4Tick(tickDeps(w), thu);
+  assert.equal(morning(w).length, 0, 'no push on a day off');
+  assert.equal(w.pending.items.get(morningPendingId('u1'))!.due_at, '2026-12-11T07:00:00.000Z', 're-armed for Friday');
+  // describe_week with blocks only keeps the days off.
+  await w.svc.describeWeek({ blocks: [{ days: ['mon'], kind: 'free', from: '09:00', to: '11:00' }] });
+  assert.deepEqual((await w.store.getWeekShape())!.days_off, ['thu', 'sat']);
+
+  // A day marked none.
+  w = await fresh();
+  w.setNow(new Date('2026-12-09T20:00:00Z'));
+  await w.svc.describeDay({ date: '2026-12-10', level: 'none' });
+  w.setNow(thu);
+  await v4Tick(tickDeps(w), thu);
+  assert.equal(morning(w).length, 0, 'no push on a day marked none');
+
+  // Today's main step was done before 08:00: nothing to push first.
+  w = await fresh();
+  w.setNow(new Date('2026-12-10T03:58:00Z'));
+  const plans = new V4Plans(w.svc);
+  const set = await plans.setPlan({ items: [{ title: 'Submit the app to store review', main: true, step: 's1' } as any, { title: 'Pitch the Digital Trends roundup author', step: 's2' } as any] }) as any;
+  assert.equal(set.result, 'done');
+  const items = (await w.svc.getBrief() as any).plan.items;
+  await plans.editPlanItem({ id: items.find((i: any) => i.main).id, done: true, what: 'sent the app to Google Play review' });
+  w.setNow(thu);
+  await v4Tick(tickDeps(w), thu);
+  assert.equal(morning(w).length, 0, 'no push when the main step is done');
+
+  // The main step is open, but the verdict's pick was ticked today: the open main step is pushed instead.
+  w = await fresh();
+  w.setNow(new Date('2026-12-10T03:58:00Z'));
+  const p2 = new V4Plans(w.svc);
+  await p2.setPlan({ items: [{ title: 'Pitch the Digital Trends roundup author', main: true, step: 's2' } as any, { title: 'Submit the app to store review', step: 's1' } as any] });
+  const it2 = (await w.svc.getBrief() as any).plan.items;
+  await p2.editPlanItem({ id: it2.find((i: any) => !i.main).id, done: true, what: 'sent the app to Google Play review' });
+  w.setNow(thu);
+  await v4Tick(tickDeps(w), thu);
+  const sent = morning(w);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].notification!.body, 'Pitch the Digital Trends roundup author');
+});

@@ -451,13 +451,22 @@ export class V4Service {
 
   // ---------- the week's shape ----------
 
-  async describeWeek(a: { blocks: (ShapeBlock & { days: Weekday[] })[] }): Promise<Reply> {
+  async describeWeek(a: { blocks?: (ShapeBlock & { days: Weekday[] })[]; days_off?: Weekday[] }): Promise<Reply> {
+    if (a.blocks === undefined && a.days_off === undefined) return needsChanges([{ field: 'blocks', problem: 'Say what the usual week holds: blocks, days_off, or both.', example: '{"days_off": ["sat", "sun"]}' }]);
     const ctx = await this.context();
-    const r = await this.gate.review(shapeSpec(this.rules, { tool: 'describe_week' }), { blocks: a.blocks, weekly: true } as ShapeDraft, ctx);
-    if (!r.ok) return r.reply;
-    const blocks = r.fields.blocks.map(b => ({ ...b, days: b.days! }));
-    await this.store.saveWeekShape({ blocks, updated_at: this.now().toISOString() });
-    return saved(`Saved the usual week: ${countKinds(blocks)}.`, r.changes, { week: blocks }, r.reviewed_by);
+    const cur = await this.store.getWeekShape();
+    let blocks = cur?.blocks ?? [], changes: Change[] = [], reviewed_by;
+    if (a.blocks !== undefined) {
+      const r = await this.gate.review(shapeSpec(this.rules, { tool: 'describe_week' }), { blocks: a.blocks, weekly: true } as ShapeDraft, ctx);
+      if (!r.ok) return r.reply;
+      blocks = r.fields.blocks.map(b => ({ ...b, days: b.days! }));
+      changes = r.changes;
+      reviewed_by = r.reviewed_by;
+    }
+    const days_off = a.days_off !== undefined ? WEEKDAYS.filter(d => a.days_off!.includes(d)) : cur?.days_off ?? [];
+    await this.store.saveWeekShape({ blocks, days_off, updated_at: this.now().toISOString() });
+    const off = days_off.length ? ` Days off: ${days_off.join(', ')} (no morning push).` : '';
+    return saved(`Saved the usual week: ${countKinds(blocks)}.${off}`, changes, { week: blocks, days_off }, reviewed_by);
   }
 
   async describeDay(a: { date?: string; level?: DayLevel | null; blocks?: ShapeBlock[] | null }): Promise<Reply> {
@@ -1073,6 +1082,7 @@ export class V4Service {
       verdict.available && verdict.value ? pushFirstSentence(verdict.value.push_first) : '',
       ideasNow.length ? `${ideasNow.length === 1 ? 'An idea fits' : `${ideasNow.length} ideas fit`} the current stage: ${ideasNow.map(v => quote(v.text, 60)).join('; ')}.` : '',
       dayShape?.level && dayShape.level !== 'usual' ? `Today is marked ${dayShape.level}.` : '',
+      !dayShape?.level && weekShape?.days_off?.includes(weekday) ? 'Today is a day off.' : '',
     ].filter(Boolean);
     return done(parts.join(' '), {
       today,
@@ -1084,7 +1094,7 @@ export class V4Service {
       paused,
       today_entries: todayEntries.map(e => view(e, quiet)),
       week,
-      shape: { usual_today: usual, today: dayShape ? { level: dayShape.level, blocks: dayShape.blocks } : null, week_described: !!weekShape },
+      shape: { usual_today: usual, today: dayShape ? { level: dayShape.level, blocks: dayShape.blocks } : null, week_described: !!weekShape, day_off: !dayShape?.level && !!weekShape?.days_off?.includes(weekday) },
       // The verdict and what to push first (Pro): today's stored verdict, made once a day.
       verdict: verdict.available && verdict.value ? { label: verdict.value.label, words: verdict.value.words, reasons: verdict.value.reasons, track: verdict.value.track, date: verdict.value.date } : null,
       push_first: verdict.available && verdict.value ? verdict.value.push_first : null,

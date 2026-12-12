@@ -20,7 +20,7 @@ import { addDays, atLocal, isoWeekday, localDate } from '../dates.js';
 import { nextReviewDue } from '../review/schedule.js';
 import type { Pending, PendingQueue } from './pending.js';
 import type { V4Service } from './service.js';
-import type { Timer, V4Settings } from './types.js';
+import { WEEKDAYS, type Timer, type V4Settings } from './types.js';
 
 export const PLATFORMS = ['ios', 'android', 'macos'] as const;
 export type Platform = (typeof PLATFORMS)[number];
@@ -337,11 +337,21 @@ export async function deliverNudge(p: Pending, svc: V4Service, deps: PushDeps, n
   if (p.ref !== today) return { sent: 0, failed: 0, reason: `due on ${p.ref}, now ${today}: too late`, continued: await rearm() };
   let msg: { title: string; body: string; data: Record<string, string> } | null = null;
   if (p.kind === 'morning') {
-    const b = await svc.getBrief() as unknown as { push_first?: { step?: { id: string; title: string } | null } | null; plan?: { main?: { title: string; done?: boolean } | null }; path?: { current?: { next_step?: { id: string; title: string } | null }[] } };
+    // Only on a working day (docs/notifications.md): not on a day off, not on a day marked none.
+    const [week, day] = await Promise.all([k.store.getWeekShape(), k.store.getDayShape(today)]);
+    if (day?.level === 'none' || (!day?.level && week?.days_off?.includes(WEEKDAYS[isoWeekday(today) - 1]))) {
+      return { sent: 0, failed: 0, reason: 'a day off', continued: await rearm() };
+    }
+    const b = await svc.getBrief() as unknown as { push_first?: { step?: { id: string; title: string } | null } | null; plan?: { main?: { title: string; done?: boolean } | null; items?: { step?: string | null; done?: boolean }[] }; path?: { current?: { next_step?: { id: string; title: string } | null }[] } };
+    // Today's main step is done already: nothing to push first this morning.
+    if (b.plan?.main?.done) return { sent: 0, failed: 0, reason: "today's main step is done", continued: await rearm() };
+    // A step whose plan item is ticked today is not pushed again.
+    const doneToday = new Set((b.plan?.items ?? []).filter(i => i.done && i.step).map(i => i.step as string));
+    const open = (s: { id: string; title: string } | null | undefined) => (s && !doneToday.has(s.id) ? s : null);
     // The verdict's pick first, then today's main step, then the next step of the current stage.
-    const step = b.push_first?.step ?? null;
-    const main = b.plan?.main && !b.plan.main.done ? b.plan.main : null;
-    const next = b.path?.current?.find(c => c.next_step)?.next_step ?? null;
+    const step = open(b.push_first?.step);
+    const main = b.plan?.main ?? null;
+    const next = b.path?.current?.map(c => open(c.next_step)).find(Boolean) ?? null;
     const title = step?.title ?? main?.title ?? next?.title;
     const pick = step ?? (main ? null : next);
     if (title) msg = { title: 'Push this first', body: title, data: { kind: 'morning', date: today, ...(pick ? { step_id: pick.id } : {}) } };

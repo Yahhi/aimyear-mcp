@@ -2,6 +2,14 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.24.0 (v4): the morning push only on a working day, and never for a step already done (her report, 2026-12-12).
+- **No morning push on a day off.** `describe_week` takes `days_off` (["sat", "sun"]); a day marked
+  `none` with `describe_day` counts too. `get_brief` says "Today is a day off." and `shape.day_off`.
+  `describe_week` keeps any part left out (blocks or days_off), so days off can be set alone.
+- **No morning push for a finished step.** When today's main step is ticked, there is no morning
+  push; a step whose plan item is ticked today is skipped. Before, a Saturday 08:00 push named
+  the step she had ticked done at 00:58.
+
 0.23.0 (v4): the vault saves everything; linking to a stage is a separate choice (her request, 2026-12-11).
 - **`remember` never refuses an item for being off the aim.** It is saved, kept for later, never
   linked to a stage and never brought up in `get_brief` (rule vault.on_topic, rules 2026-12-11.1).
