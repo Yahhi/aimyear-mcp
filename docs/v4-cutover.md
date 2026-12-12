@@ -66,7 +66,9 @@ at the same time. Options for Valentina:
    move gifts first (port `src/gift.ts` routes) or give Paddle a second destination for the old
    service's run.app URL, filtered to gift prices.
 5. Old weekly review emails: the old service queues them in `pending`; turn its email off
-   (unset `AWS_ROLE_ARN` on the old service) the same day, or people get two Sunday emails.
+   the same day, or people get two Sunday emails. **Done 2026-12-12:** v4 deployed with
+   `V4_EMAIL=1`, and the old service (0.16.1, main 030107d) with `AIMYEAR_WEEKLY_EMAIL=off`.
+   Not by unsetting `AWS_ROLE_ARN`: the old service sends gift emails through the same SES role.
 6. Old auto WIP todos and desktop reminders run from the old tick: they stop when its
    scheduler job stops.
 7. Migration: `npx tsx scripts/v4-migrate.ts --uid <uid>` (dry run, counts), then `--apply`
