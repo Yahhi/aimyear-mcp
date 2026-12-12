@@ -4,7 +4,7 @@
 Opt-in (it calls JEV, Haiku and maybe Opus through the v4 service, about 20 x RUNS writes):
 
     GATE_REPEAT=1 python3 scripts/gate-repeat.py \
-        --helper ~/projects/aimyear/aimyear-v2/.claude/worktrees/app-v4/scripts/demo_accounts.py \
+        --helper ~/projects/aimyear/aimyear-v2/scripts/demo_accounts.py \
         [--runs 10] [--base https://api.aimyear.com] [--out /tmp/gate-repeat.json]
 
 Every run is its own throwaway account (named gaterepNN, made with the helper's sign-up and
