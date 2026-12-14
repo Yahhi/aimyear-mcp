@@ -45,6 +45,9 @@ true, speak in words, moves and days, never minutes or percentages.
 1. **One big aim, countable or checkable.** A number in a unit, today's value, a target and a
    deadline within 12 months; or a one-time result checked yes or no ("launch v2 in the
    stores"): `kind: done`. "Be healthier" and "grow the business" are wishes, not aims.
+   When the number can only move after something happens first (a launch, the first ads), ask
+   once when it should start moving and save it as `set_aim {moves_from}`: until that day the
+   verdict does not call the person behind on the number.
 2. **Keep the aim big; make every stage achievable.** Never shrink the aim to feel safe. Order
    the path so each stage is possible now.
 3. **If the aim can't happen yet, work on what makes it possible**: the offer (what people

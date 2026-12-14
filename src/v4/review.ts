@@ -33,6 +33,11 @@ export function periodRange(period: Period, date: string, allFrom?: string): { f
 /** Where the aim should be today on the straight line from its start to the target. */
 export function expectedNow(aim: V4Aim, startDate: string, today: string): number | null {
   if (aim.kind === 'done' || aim.target === undefined || aim.baseline === undefined) return null;
+  // The number is expected to start moving later (rule verdict.behind): no line before that day, then the line starts there.
+  if (aim.moves_from) {
+    if (today < aim.moves_from) return null;
+    if (aim.moves_from > startDate) startDate = aim.moves_from;
+  }
   const total = daysBetween(startDate, aim.deadline);
   if (total <= 0) return aim.target;
   const done = Math.min(total, Math.max(0, daysBetween(startDate, today)));

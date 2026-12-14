@@ -202,6 +202,7 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
     baseline: z.number().optional().describe('count: the number today'), target: z.number().optional().describe('count: the number at the deadline'),
     deadline: date.optional().describe('YYYY-MM-DD, within 12 months'),
     why: z.string().max(600).optional().describe('why it matters, in the person\'s words'), area: area.optional(),
+    moves_from: date.nullable().optional().describe('count: the day the number is expected to start moving (e.g. after a launch); no "behind" on the number before it. Can be sent alone to change only this; null clears it'),
   }, a => s.setAim(a));
 
   t('get_path', 'The whole path toward the aim: tracks (up to 3 ways to the same aim), stages in order with their status, value and due date, and each stage\'s steps with ids, status, done notes and stop reasons. Each track\'s current stage is its first open one; its next step is its first open step.', {}, () => s.getPath());

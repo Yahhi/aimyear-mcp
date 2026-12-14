@@ -87,6 +87,8 @@ export interface V4Aim {
   area?: Area;
   /** The latest recorded value (record_progress); a done aim: 1 once done. */
   value?: number;
+  /** A count aim: the day the number is expected to start moving (after a launch); no pace line before it (rule verdict.behind). */
+  moves_from?: string;
   set_at?: string;
   updated_at?: string;
 }

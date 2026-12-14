@@ -2,6 +2,13 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.25.0 (v4): the pace line can start later, when the number only moves after a launch (her decision, 2026-12-14).
+- **`set_aim` takes `moves_from`** (YYYY-MM-DD): the day the aim's number is expected to start
+  moving. Before it the verdict does not say "behind" for the number; from it the line runs from
+  the baseline on that day to the target at the deadline (rule verdict.behind, rules
+  2026-12-14.1). It can be sent alone to change only this; null clears it. The /aim skill asks
+  for it once when the number depends on a launch.
+
 0.24.0 (v4): the morning push only on a working day, and never for a step already done (her report, 2026-12-12).
 - **No morning push on a day off.** `describe_week` takes `days_off` (["sat", "sun"]); a day marked
   `none` with `describe_day` counts too. `get_brief` says "Today is a day off." and `shape.day_off`.

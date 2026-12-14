@@ -1,5 +1,5 @@
 ---
-version: 2026-12-11.1
+version: 2026-12-14.1
 jev_min_confidence: 0.85
 min_session_minutes: 2
 max_entry_minutes: 960
@@ -555,7 +555,11 @@ when: verdict
 Behind, when it is not "not working" and one of these holds: last full week had fewer days
 toward the aim than the weekly target; the aim's number is below the straight line from where
 it started to the target at the deadline by more than `behind_margin` of the way; or a current
-stage is past its due date. The answer names the one open step that would move the number
+stage is past its due date. When the aim has a `moves_from` date (the day the number is expected
+to start moving, e.g. after a launch), there is no line before that date, and from it the line
+runs from the baseline on that date to the target at the deadline (her decision 2026-12-14:
+money from a product grows after the launch and the ads, not evenly from the day the aim was
+set). The answer names the one open step that would move the number
 most.
 
 ### verdict.on_track

@@ -1,7 +1,7 @@
 /** Step 4: the verdict's label in code (rules verdict.*), the facts of a period, get_review and the verdict in get_brief (Pro). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { judge, periodFacts, periodRange } from '../src/v4/review.js';
+import { expectedNow, judge, periodFacts, periodRange } from '../src/v4/review.js';
 import { rules } from '../src/v4/rules.js';
 import type { Entry, Path, Progress, V4Aim, VaultItem } from '../src/v4/types.js';
 import { AIM, FakeReviewer, setup, sureJev } from './v4-fakes.js';
@@ -180,4 +180,34 @@ test('get_review period all: a new aim with tries behind it is judged on them, n
   const code = await s.svc.getReview({ period: 'all' }) as any;
   assert.doesNotMatch(code.verdict.words, /not enough record/);
   assert.match(code.verdict.words, /2 entries toward it since 2026-10-26/);
+});
+
+test('moves_from: no "below the line" before the number is expected to move; from then the line starts on that day', () => {
+  const full = [...weekOfMoves('2026-11-23', 4), ...weekOfMoves('2026-11-16', 4), ...weekOfMoves('2026-11-30', 4)];
+  const moved: Progress[] = [{ id: 'p', target: 'aim', value: 1, date: '2026-12-01', note: null, at: '' }];
+  // Without it, 1 of 15 is below the line (about 3.8 expected by now).
+  assert.deepEqual(judge({ ...base, aim: aim({ value: 1 }), entries: full, progress: moved }).reasons, ['below_line']);
+  // The number starts moving after a launch on 2026-12-20: not behind on the number today.
+  const before = judge({ ...base, aim: aim({ value: 1, moves_from: '2026-12-20' }), entries: full, progress: moved });
+  assert.equal(before.label, 'on_track');
+  assert.equal(expectedNow(aim({ moves_from: '2026-12-20' }), '2026-10-01', TODAY), null);
+  // From that day the line runs from the baseline there to the target at the deadline: 0 on the day itself.
+  assert.equal(expectedNow(aim({ moves_from: '2026-12-01' }), '2026-10-01', '2026-12-01'), 0);
+  assert.ok(expectedNow(aim({ moves_from: '2026-12-01' }), '2026-10-01', TODAY)! < expectedNow(aim(), '2026-10-01', TODAY)!);
+});
+
+test('set_aim moves_from alone changes only the start date; a full set_aim keeps it; null clears it', async () => {
+  const { setup, sureJev } = await import('./v4-fakes.js');
+  const s = setup({ jev: sureJev() });
+  await s.store.saveAim({ ...AIM, value: 1, set_at: '2026-10-01T10:00:00Z' });
+  let r = await s.svc.setAim({ moves_from: '2026-12-20' }) as any;
+  assert.equal(r.result, 'done', JSON.stringify(r));
+  assert.match(r.speak, /start moving on 2026-12-20/);
+  assert.equal((await s.store.getAim())!.moves_from, '2026-12-20');
+  assert.equal((await s.store.getAim())!.title, AIM.title, 'the rest of the aim is untouched');
+  r = await s.svc.setAim({ moves_from: '2099-01-01' }) as any;
+  assert.equal(r.result, 'needs_changes', 'after the deadline');
+  r = await s.svc.setAim({ moves_from: null }) as any;
+  assert.equal(r.result, 'done');
+  assert.equal((await s.store.getAim())!.moves_from, undefined);
 });

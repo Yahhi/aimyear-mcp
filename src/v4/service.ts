@@ -513,8 +513,23 @@ export class V4Service {
   // ---------- the aim and the path (step 2) ----------
 
   /** Draft and save in one tool: the rubric's next question until the aim is good, then saved. */
-  async setAim(a: AimDraft): Promise<Reply> {
+  async setAim(a: AimDraft & { moves_from?: string | null }): Promise<Reply> {
     const ctx = await this.context();
+    const { moves_from, ...draft } = a;
+    if (moves_from !== undefined && moves_from !== null) {
+      if (!isValidDate(moves_from)) return needsChanges([{ field: 'moves_from', problem: 'moves_from is YYYY-MM-DD.', example: addDays(ctx.today, 7) }]);
+      if (ctx.aim && moves_from > ctx.aim.deadline) return needsChanges([{ field: 'moves_from', problem: `moves_from is before the deadline (${ctx.aim.deadline}).`, example: addDays(ctx.today, 7) }]);
+    }
+    // Only the start date: no new draft of the aim to review.
+    if (moves_from !== undefined && Object.values(draft).every(v => v === undefined)) {
+      if (!ctx.aim) return needsChanges([{ field: 'title', problem: 'No aim yet: set the aim first, then when its number starts moving.', example: '{"title": "15 paying customers for AimYear Pro"}' }]);
+      if (ctx.aim.kind !== 'count') return needsChanges([{ field: 'moves_from', problem: 'Only a count aim has a number that starts moving.', example: '{"moves_from": null}' }]);
+      const { moves_from: _old, ...rest } = ctx.aim;
+      const aim: V4Aim = { ...rest, ...(moves_from ? { moves_from } : {}), updated_at: this.now().toISOString() };
+      await this.store.saveAim(aim);
+      return saved(moves_from ? `Saved: the number is expected to start moving on ${moves_from}. Until then AimYear does not call you behind on the number; from then the pace line runs to ${aim.target} by ${aim.deadline}.` : 'Cleared: the pace line runs from the day the aim was set.', [], { aim, pace: aimPace(aim, ctx.today) });
+    }
+    a = draft;
     const r = await this.gate.review(aimSpec(this.rules, { today: ctx.today }), a, ctx);
     if (!r.ok) return r.reply;
     const f = r.fields;
@@ -527,6 +542,7 @@ export class V4Service {
       ...(f.why ? { why: normWhat(f.why) } : old?.why ? { why: old.why } : {}),
       ...(f.area ? { area: f.area } : old?.area ? { area: old.area } : {}),
       ...(sameNumber && old?.value !== undefined ? { value: old.value } : {}),
+      ...(f.kind === 'count' && (moves_from ?? (sameNumber ? old?.moves_from : undefined)) ? { moves_from: (moves_from ?? old?.moves_from)! } : {}),
       set_at: old?.set_at ?? nowIso, updated_at: nowIso,
     };
     await this.store.saveAim(aim);

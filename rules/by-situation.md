@@ -1,7 +1,7 @@
 # AimYear rules, by situation
 
 Generated from rules/aimyear-rules.md by `npm run rules-doc`. Do not edit: change the rules file
-and run it again. Rules version 2026-12-11.1.
+and run it again. Rules version 2026-12-14.1.
 
 The reviewer reads the rules progressively. Claude Haiku, which judges most writes, receives
 the rules of the write's situation in full (a rule's `when:` line says which situations it is
@@ -13,15 +13,15 @@ notes below each heading).
 | Situation | Tools | Rules in full | Other rules listed | Size (whole file = 100%) |
 |---|---|---|---|---|
 | Recording work (`entry`) | add_entry, stop_work, start_work, edit_entry | 20 | 37 | 53% |
-| Setting the aim (`aim`) | set_aim | 9 | 48 | 41% |
-| The path, its stages and steps (`path`) | set_path, edit_step, edit_stage; the proposal that replaces a stopped step | 15 | 42 | 49% |
-| Recording a number (`progress`) | record_progress | 5 | 52 | 36% |
-| The aim vault (`vault`) | remember, edit_memory; placing an idea; cleaning a spoken idea | 9 | 48 | 42% |
+| Setting the aim (`aim`) | set_aim | 9 | 48 | 40% |
+| The path, its stages and steps (`path`) | set_path, edit_step, edit_stage; the proposal that replaces a stopped step | 15 | 42 | 48% |
+| Recording a number (`progress`) | record_progress | 5 | 52 | 35% |
+| The aim vault (`vault`) | remember, edit_memory; placing an idea; cleaning a spoken idea | 9 | 48 | 41% |
 | The day plan (`plan`) | set_plan | 8 | 49 | 39% |
 | Routines (`routines`) | set_routines | 5 | 52 | 40% |
 | The week's shape (`shape`) | describe_week, describe_day | 6 | 51 | 36% |
-| Settings (`settings`) | set_settings | 8 | 49 | 38% |
-| The review and what to push first (`verdict`) | get_review, the verdict in get_brief | 20 | 37 | 54% |
+| Settings (`settings`) | set_settings | 8 | 49 | 37% |
+| The review and what to push first (`verdict`) | get_review, the verdict in get_brief | 20 | 37 | 55% |
 
 # Recording work (`entry`)
 
@@ -1498,7 +1498,11 @@ adjustable: no
 Behind, when it is not "not working" and one of these holds: last full week had fewer days
 toward the aim than the weekly target; the aim's number is below the straight line from where
 it started to the target at the deadline by more than `behind_margin` of the way; or a current
-stage is past its due date. The answer names the one open step that would move the number
+stage is past its due date. When the aim has a `moves_from` date (the day the number is expected
+to start moving, e.g. after a launch), there is no line before that date, and from it the line
+runs from the baseline on that date to the target at the deadline (her decision 2026-12-14:
+money from a product grows after the launch and the ads, not evenly from the day the aim was
+set). The answer names the one open step that would move the number
 most.
 
 #### verdict.on_track
