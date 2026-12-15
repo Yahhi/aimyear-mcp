@@ -88,3 +88,28 @@ test('the v4 /aim skill: served without sign-in as the "aim" prompt and resource
     assert.equal(r.json.result.contents[0].text, V4_SKILL);
   } finally { await s.close(); }
 });
+
+test('the web app at app.aimyear.com: preflight answered, CORS on its calls, other sites get no CORS and stay refused', async () => {
+  const s = await start();
+  try {
+    const web = 'https://app.aimyear.com';
+    const pre = await fetch(`${s.url}/mcp`, { method: 'OPTIONS', headers: { Origin: web, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' } });
+    assert.equal(pre.status, 204);
+    assert.equal(pre.headers.get('access-control-allow-origin'), web);
+    assert.match(pre.headers.get('access-control-allow-headers') ?? '', /authorization/);
+    const brief = await rpc(`${s.url}/mcp`, call(1, 'tools/call', { name: 'get_brief', arguments: {} }), { Authorization: 'Bearer tok', Origin: web });
+    assert.equal(brief.status, 200);
+    assert.equal(brief.headers.get('access-control-allow-origin'), web);
+    // A signed-out call from the web app still carries CORS, so the browser can read the 401.
+    const anon = await rpc(`${s.url}/mcp`, call(2, 'tools/call', { name: 'get_brief', arguments: {} }), { Origin: web });
+    assert.equal(anon.status, 401);
+    assert.equal(anon.headers.get('access-control-allow-origin'), web);
+    const evil = await rpc(`${s.url}/mcp`, call(3, 'tools/call', { name: 'get_brief', arguments: {} }), { Authorization: 'Bearer tok', Origin: 'https://evil.example' });
+    assert.equal(evil.status, 403);
+    assert.equal(evil.headers.get('access-control-allow-origin'), null);
+    // claude.ai calls server-side: let in, but no CORS.
+    const claude = await rpc(`${s.url}/mcp`, call(4, 'tools/call', { name: 'get_brief', arguments: {} }), { Authorization: 'Bearer tok', Origin: 'https://claude.ai' });
+    assert.equal(claude.status, 200);
+    assert.equal(claude.headers.get('access-control-allow-origin'), null);
+  } finally { await s.close(); }
+});

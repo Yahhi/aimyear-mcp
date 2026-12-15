@@ -168,6 +168,17 @@ export const inOnboarding = (req: express.Request, via: 'token' | 'firebase' | '
 
 const realVerify: VerifyIdToken = t => { initFirestore(); return getAuth().verifyIdToken(t, true); };
 
+/** The web onboarding (docs/app-first-run.md, "On the web"): the Flutter app built for the
+ * browser at app.aimyear.com. It calls this server from another origin, so it is let in by the
+ * Origin check and answered with CORS headers; its calls are logged as client "AimYear-web". */
+export const WEB_APP_ORIGINS = ['https://app.aimyear.com'];
+
+/** CORS for browsers: the web app, and localhost for running it in development. */
+export function corsAllowed(origin: string, extra: string[] = []): boolean {
+  if (WEB_APP_ORIGINS.includes(origin) || extra.includes(origin)) return true;
+  try { return ['localhost', '127.0.0.1'].includes(new URL(origin).hostname); } catch { return false; }
+}
+
 export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey(), speech, v4Delete, onboardingQuota = onboardingQuotaFromEnv(), push, verifyTick = googleTickVerifier(baseUrl), emailOn = process.env.AIMYEAR_V4_EMAIL === '1' }: V4AppOptions) {
   const postingDeps = () => posting ?? productionPosting();
   const pushDeps = () => push ?? productionPush();
@@ -191,9 +202,26 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
   }));
   const onProChange = afterProChange ?? (async (uid: string) => { const svc = svcFor(uid); await armSchedules(svc, postingDeps().pending, await svc.settings(), new Date()); });
 
+  extraOrigins = [...WEB_APP_ORIGINS, ...extraOrigins];
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  // The web app's calls come from a browser on another origin: preflight and CORS headers.
+  app.use((req, res, next) => {
+    const origin = req.header('origin');
+    if (origin && corsAllowed(origin, extraOrigins)) {
+      res.set({
+        'Access-Control-Allow-Origin': origin,
+        'Vary': 'Origin',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'authorization, content-type, accept, x-aimyear-workplace, x-aimyear-context, mcp-session-id, mcp-protocol-version',
+        'Access-Control-Expose-Headers': 'mcp-session-id, www-authenticate',
+        'Access-Control-Max-Age': '600',
+      });
+      if (req.method === 'OPTIONS') { res.status(204).end(); return; }
+    }
+    next();
+  });
   app.get('/health', (_req, res) => { res.json({ ok: true, version: V4_VERSION, rules: rules().version }); });
 
   app.post('/authorize/approve', express.json({ limit: '16kb' }), (req, res) => {
@@ -419,7 +447,8 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     if (!originAllowed(req.header('origin'), baseUrl, extraOrigins)) { res.status(403).json({ error: 'origin not allowed' }); return; }
     const who = await identify((req.header('authorization') ?? '').replace(/^Bearer\s+/i, '').trim());
     const signedIn = who && who !== 'invalid' ? who : null;
-    const ctx: CallContext = { user: signedIn?.uid ?? '', client: String(req.header('user-agent') ?? '').slice(0, 80), req: String(req.header('x-cloud-trace-context') ?? '').split('/')[0], auth: signedIn?.via ?? 'none', app: 'v4' };
+    const web = WEB_APP_ORIGINS.includes(req.header('origin') ?? '');
+    const ctx: CallContext = { user: signedIn?.uid ?? '', client: web ? 'AimYear-web' : String(req.header('user-agent') ?? '').slice(0, 80), req: String(req.header('x-cloud-trace-context') ?? '').split('/')[0], auth: signedIn?.via ?? 'none', app: 'v4' };
     if (!signedIn && !isPublicBody(req.body)) {
       logRefused(req.body, ctx, 401);
       res.status(401)
