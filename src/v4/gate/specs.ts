@@ -210,7 +210,7 @@ export function checkOnboarding(o: unknown): { ok: true; value: Onboarding } | {
   const bad = (field: string, problem: string, example: string) => ({ ok: false as const, field: `onboarding.${field}`, problem, example });
   if (!o || typeof o !== 'object' || Array.isArray(o)) return bad('', 'onboarding is an object.', '{"reason": "ideas", "version": 2, "source": null, "before": {"days_last_week": 1}}');
   const a = o as Record<string, unknown>;
-  const known = ['reason', 'version', 'source', 'before', 'control_after'];
+  const known = ['reason', 'version', 'source', 'before', 'control_after', 'day7_seen'];
   const extra = Object.keys(a).find(k => !known.includes(k));
   if (extra) return bad(extra, `Not an onboarding field; send ${known.join(', ')}.`, 'reason');
   const v: Onboarding = {};
@@ -229,6 +229,10 @@ export function checkOnboarding(o: unknown): { ok: true; value: Onboarding } | {
   if (a.control_after !== undefined) {
     if (!isInt(a.control_after, 1, 5)) return bad('control_after', 'How much in control of the week the person feels now, a whole number 1 to 5.', '3');
     v.control_after = a.control_after as number;
+  }
+  if (a.day7_seen !== undefined) {
+    if (a.day7_seen !== true) return bad('day7_seen', 'true once the day-7 review was shown; it is never taken back.', 'true');
+    v.day7_seen = true;
   }
   if (a.before !== undefined) {
     const b = a.before as Record<string, unknown>;

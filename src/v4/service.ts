@@ -1137,6 +1137,7 @@ export function mergeOnboarding(old: Onboarding | undefined, patch: Onboarding, 
   if (patch.source !== undefined) out.source = patch.source;
   if (patch.before) out.before = { ...(old?.before ?? {}), ...Object.fromEntries(Object.entries(patch.before).filter(([, v]) => v !== undefined)), answered_at: nowIso };
   if (patch.control_after !== undefined) { out.control_after = patch.control_after; out.control_after_at = nowIso; }
+  if (patch.day7_seen && !old?.day7_seen) { out.day7_seen = true; out.day7_seen_at = nowIso; }
   out.updated_at = nowIso;
   return out;
 }

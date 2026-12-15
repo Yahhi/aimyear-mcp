@@ -72,6 +72,9 @@ export interface Onboarding {
   /** The control question asked again on day 7, 1–5. */
   control_after?: number;
   control_after_at?: string;
+  /** Day 7's "Before and now" review was shown on some device: no other device shows it again. */
+  day7_seen?: boolean;
+  day7_seen_at?: string;
   updated_at?: string;
 }
 

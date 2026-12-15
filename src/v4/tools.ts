@@ -189,6 +189,7 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
         control: z.number().optional().describe('"How much in control of your week do you feel?" 1 to 5'),
       }).passthrough().optional().describe('the person\'s own answers before the first week; each is merged in as it is answered'),
       control_after: z.number().optional().describe('day 7: the control question asked again, 1 to 5'),
+      day7_seen: z.boolean().optional().describe('true once the app showed the day-7 review on any device, so no other device shows it again'),
     }).passthrough().optional().describe('the app\'s onboarding (sent by the AimYear app): merged field by field, kept on the account; not judged by a model'),
   }, a => s.setSettings(a));
 

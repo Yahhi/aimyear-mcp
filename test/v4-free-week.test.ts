@@ -161,6 +161,13 @@ test('onboarding: set_settings keeps reason, version, source and the "before", m
   assert.equal(r.settings.onboarding.control_after, 4);
   assert.equal(r.settings.onboarding.before.control, 2, 'the "before" stays');
   assert.equal(r.settings.weekly_target, 4, 'other settings stay');
+  // Day 7 seen on one device: kept on the account, and its first time stays.
+  r = await s.svc.setSettings({ onboarding: { day7_seen: true } }) as any;
+  assert.equal(r.settings.onboarding.day7_seen, true);
+  const seenAt = r.settings.onboarding.day7_seen_at;
+  assert.ok(seenAt);
+  r = await s.svc.setSettings({ onboarding: { day7_seen: true } }) as any;
+  assert.equal(r.settings.onboarding.day7_seen_at, seenAt, 'seen once, the first time kept');
   assert.equal(reviewer.calls.length, 0, 'no model saw the answers');
   // Types and ranges.
   const bad = async (onboarding: unknown, field: string) => {
@@ -177,6 +184,7 @@ test('onboarding: set_settings keeps reason, version, source and the "before", m
   await bad({ before: { free_hours_week: 200 } }, 'onboarding.before.free_hours_week');
   await bad({ before: { mood: 3 } }, 'onboarding.before.mood');
   await bad({ control_after: 9 }, 'onboarding.control_after');
+  await bad({ day7_seen: false }, 'onboarding.day7_seen');
   await bad({ favourite: 'x' }, 'onboarding.favourite');
   assert.equal((await s.svc.getSettings() as any).settings.onboarding.control_after, 4, 'nothing wrong was saved');
 });
