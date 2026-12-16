@@ -512,9 +512,9 @@ def cmd_range(cfg, spec):
     bad = 0
     for c in commits(spec):
         parents = git("rev-list", "--parents", "-n1", c).split()[1:]
-        if not parents:
-            continue
-        findings, nb, na = analyze(parents[0], c, load_config(parents[0]) if show(parents[0], ".test-guard.json") else cfg)
+        if not parents or show(parents[0], ".test-guard.json") is None:
+            continue  # made before the guard existed (or the commit that installs it)
+        findings, nb, na = analyze(parents[0], c, load_config(parents[0]))
         block = [f for f in findings if f["blocking"]]
         if not block:
             continue

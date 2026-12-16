@@ -3,8 +3,7 @@ name: test-guard
 # explains it or carries a person's approval (scripts/test-guard). This is the
 # backstop for anything that got past the local hooks.
 on:
-  push:
-    branches: [main]
+  push:          # every branch: work happens on feature branches like v4, not only main
   pull_request:
 jobs:
   guard:

@@ -2,7 +2,9 @@
 # Install test-guard's git hook in this clone (worktrees share it).
 set -e
 root=$(git rev-parse --show-toplevel)
-hooks=$(git rev-parse --git-common-dir)/hooks
+# the folder git actually runs hooks from: core.hooksPath when the repo sets one
+# (a hook in .git/hooks is silently ignored then), else the shared .git/hooks
+hooks=$(git rev-parse --path-format=absolute --git-path hooks)
 mkdir -p "$hooks"
 if [ -e "$hooks/commit-msg" ] && ! grep -q test_guard "$hooks/commit-msg"; then
   echo "a commit-msg hook already exists: add this line to it instead:"
