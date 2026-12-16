@@ -255,15 +255,18 @@ async function dropGone(svc: V4Service, targets: V4Device[], r: BatchResponse) {
 }
 
 /** One alert to every device of the person; tokens that are gone are dropped. */
-export async function alertAll(svc: V4Service, deps: PushDeps, a: { title: string; body: string; data: Record<string, string>; timeSensitive?: boolean; channel: 'aimyear_timer' | 'aimyear_nudges' }) {
+/** [collapse]: a new alert of the same kind replaces the one still on the phone (the APNs
+ * collapse id, the Android tag), so yesterday's morning step doesn't stay next to today's (her
+ * screenshot, 2026-12-16: "two the same notifications"). */
+export async function alertAll(svc: V4Service, deps: PushDeps, a: { title: string; body: string; data: Record<string, string>; timeSensitive?: boolean; channel: 'aimyear_timer' | 'aimyear_nudges'; collapse?: string }) {
   const devices = await svc.kit().store.listDevices();
   if (!devices.length) return { sent: 0, failed: 0, reason: 'no registered devices' };
   const r = await deps.sender.multicast({
     tokens: devices.map(d => d.token),
     notification: { title: a.title, body: a.body },
     data: a.data,
-    apns: { payload: { aps: { sound: 'default', 'interruption-level': a.timeSensitive ? 'time-sensitive' : 'active' } } },
-    android: { priority: a.timeSensitive ? 'high' : 'normal', notification: { channelId: a.channel, sound: 'default' } },
+    apns: { ...(a.collapse ? { headers: { 'apns-collapse-id': a.collapse } } : {}), payload: { aps: { sound: 'default', 'interruption-level': a.timeSensitive ? 'time-sensitive' : 'active' } } },
+    android: { priority: a.timeSensitive ? 'high' : 'normal', notification: { channelId: a.channel, sound: 'default', ...(a.collapse ? { tag: a.collapse } : {}) } },
   });
   await dropGone(svc, devices, r);
   return { sent: r.successCount, failed: r.failureCount };
@@ -367,6 +370,6 @@ export async function deliverNudge(p: Pending, svc: V4Service, deps: PushDeps, n
   }
   if (!msg) return { sent: 0, failed: 0, reason: 'nothing to push first', continued: await rearm() };
   if (!(await k.store.takeNudge(today))) return { sent: 0, failed: 0, reason: 'a nudge was sent today already', continued: await rearm() };
-  const r = await alertAll(svc, deps, { ...msg, channel: 'aimyear_nudges' });
+  const r = await alertAll(svc, deps, { ...msg, channel: 'aimyear_nudges', collapse: p.kind === 'morning' ? 'aimyear-morning' : 'aimyear-week' });
   return { ...r, continued: await rearm() };
 }

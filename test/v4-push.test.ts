@@ -118,6 +118,9 @@ test('nudges: the morning step, then nothing more that day; the Sunday verdict; 
   {
     assert.equal(sent[0].notification!.title, 'Push this first');
     assert.equal(sent[0].notification!.body, 'Pitch the Digital Trends roundup author');
+    // Tomorrow's morning push replaces this one on the phone instead of piling up.
+    assert.equal(sent[0].apns!.headers!['apns-collapse-id'], 'aimyear-morning');
+    assert.equal(sent[0].android!.notification!.tag, 'aimyear-morning');
     // A second nudge the same day is held back.
     await w.pending.save({ id: sundayPendingId('u1'), uid: 'u1', kind: 'sunday_verdict', ref: '2026-12-10', due_at: thu.toISOString() });
     w.sender.multi = [];
@@ -134,6 +137,7 @@ test('nudges: the morning step, then nothing more that day; the Sunday verdict; 
   const v = w.sender.multi.find(m => m.data?.kind === 'sunday_verdict')!;
   assert.ok(v, 'the Sunday verdict');
   assert.match(v.notification!.body!, /of 4 days toward the aim this week/);
+  assert.equal(v.apns!.headers!['apns-collapse-id'], 'aimyear-week');
   // Free: no pushes even with a device left over.
   const f = world(false);
   await f.store.saveDevice({ id: deviceId('x-token-123'), token: 'x-token-123', platform: 'android' } as any);
