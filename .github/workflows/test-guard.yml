@@ -20,6 +20,12 @@ jobs:
         env:
           BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           AFTER: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          MAIN: ${{ github.event.repository.default_branch }}
         run: |
-          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then BEFORE="$AFTER~1"; fi
+          # A new branch (BEFORE is all zeros) or a force push (BEFORE is gone from the history):
+          # check every commit that is not on the default branch. Commits from before the guard
+          # existed are skipped by `range` itself.
+          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            BEFORE=$(git merge-base "origin/$MAIN" "$AFTER" 2>/dev/null || echo "$AFTER~1")
+          fi
           python3 scripts/test-guard/test_guard.py range "$BEFORE..$AFTER"
