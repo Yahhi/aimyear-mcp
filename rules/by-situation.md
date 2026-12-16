@@ -1,7 +1,7 @@
 # AimYear rules, by situation
 
 Generated from rules/aimyear-rules.md by `npm run rules-doc`. Do not edit: change the rules file
-and run it again. Rules version 2026-12-14.1.
+and run it again. Rules version 2026-12-16.1.
 
 The reviewer reads the rules progressively. Claude Haiku, which judges most writes, receives
 the rules of the write's situation in full (a rule's `when:` line says which situations it is
@@ -12,16 +12,16 @@ notes below each heading).
 
 | Situation | Tools | Rules in full | Other rules listed | Size (whole file = 100%) |
 |---|---|---|---|---|
-| Recording work (`entry`) | add_entry, stop_work, start_work, edit_entry | 20 | 37 | 53% |
+| Recording work (`entry`) | add_entry, stop_work, start_work, edit_entry | 20 | 37 | 52% |
 | Setting the aim (`aim`) | set_aim | 9 | 48 | 40% |
-| The path, its stages and steps (`path`) | set_path, edit_step, edit_stage; the proposal that replaces a stopped step | 15 | 42 | 48% |
+| The path, its stages and steps (`path`) | set_path, edit_step, edit_stage; the proposal that replaces a stopped step | 15 | 42 | 49% |
 | Recording a number (`progress`) | record_progress | 5 | 52 | 35% |
-| The aim vault (`vault`) | remember, edit_memory; placing an idea; cleaning a spoken idea | 9 | 48 | 41% |
-| The day plan (`plan`) | set_plan | 8 | 49 | 39% |
-| Routines (`routines`) | set_routines | 5 | 52 | 40% |
-| The week's shape (`shape`) | describe_week, describe_day | 6 | 51 | 36% |
+| The aim vault (`vault`) | remember, edit_memory; placing an idea; cleaning a spoken idea | 9 | 48 | 40% |
+| The day plan (`plan`) | set_plan | 8 | 49 | 40% |
+| Routines (`routines`) | set_routines | 5 | 52 | 39% |
+| The week's shape (`shape`) | describe_week, describe_day | 6 | 51 | 35% |
 | Settings (`settings`) | set_settings | 8 | 49 | 37% |
-| The review and what to push first (`verdict`) | get_review, the verdict in get_brief | 20 | 37 | 55% |
+| The review and what to push first (`verdict`) | get_review, the verdict in get_brief | 20 | 37 | 54% |
 
 # Recording work (`entry`)
 
@@ -228,7 +228,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - aim.countable: The aim names something that can be counted (a number in a unit, read somewhere) or checked yes or no at the deadline: "15 paying customers", "run 10 km under 60 minutes", "launch v2 in the...
 - path.shape: A path has up to `max_tracks` tracks, each a different way to the same aim, each saying how it alone would reach the aim (`reach`).
 - path.nothing_ends_silently: A step or a stage ends as done or as stopped, never by disappearing.
-- step.concrete: The step is one concrete action that fits in a few focus blocks and ends with something checkable: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with...
+- step.concrete: The step is one concrete action that fits in a few focus blocks on one day and is checked off the day the person does it, because nothing in it waits on other people or on time: "email 10 people...
 - step.hard: Doing the step means the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
 - stage.hard_first: The first open step of each stage is on the hard part (rule method.hard_first).
 - step.done_note: A finished step or stage says what came back: who answered, how many, what number moved ("3 replied, 1 wants a call"), in the words of rule entry.concrete.
@@ -356,7 +356,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - method.facts_over_hours: "Did she work toward the aim today / this week" counts entries, never minutes.
 - path.shape: A path has up to `max_tracks` tracks, each a different way to the same aim, each saying how it alone would reach the aim (`reach`).
 - path.nothing_ends_silently: A step or a stage ends as done or as stopped, never by disappearing.
-- step.concrete: The step is one concrete action that fits in a few focus blocks and ends with something checkable: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with...
+- step.concrete: The step is one concrete action that fits in a few focus blocks on one day and is checked off the day the person does it, because nothing in it waits on other people or on time: "email 10 people...
 - step.hard: Doing the step means the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
 - stage.hard_first: The first open step of each stage is on the hard part (rule method.hard_first).
 - step.done_note: A finished step or stage says what came back: who answered, how many, what number moved ("3 replied, 1 wants a call"), in the words of rule entry.concrete.
@@ -463,8 +463,8 @@ stage: stop it first. Done and stopped ones stay as history.
 #### step.concrete
 level: jev
 adjustable: threshold
-yes: The step is one concrete action that fits in a few focus blocks and ends with something checkable: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with the current CV".
-no: The step is a topic, an area or an open-ended activity with no checkable end: "do marketing", "work on the app", "think about pricing", "improve the CV".
+yes: The step is one concrete action that fits in a few focus blocks on one day and is checked off the day the person does it, because nothing in it waits on other people or on time: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with the current CV". Counting replies or results is its own later step with its day: "22 Dec: follow up with the writers who did not reply".
+no: The step is a topic, an area or an open-ended activity with no checkable end: "do marketing", "work on the app", "think about pricing", "improve the CV". Also no when the step bundles the action with waiting for what comes back, or spreads over several days, so it stays open after the work is done: "pitch 6 writers; count replies", "post a reel a day this week", "post the reel and count the views after 48 h".
 
 #### step.hard
 level: jev
@@ -656,7 +656,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - aim.countable: The aim names something that can be counted (a number in a unit, read somewhere) or checked yes or no at the deadline: "15 paying customers", "run 10 km under 60 minutes", "launch v2 in the...
 - path.shape: A path has up to `max_tracks` tracks, each a different way to the same aim, each saying how it alone would reach the aim (`reach`).
 - path.nothing_ends_silently: A step or a stage ends as done or as stopped, never by disappearing.
-- step.concrete: The step is one concrete action that fits in a few focus blocks and ends with something checkable: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with...
+- step.concrete: The step is one concrete action that fits in a few focus blocks on one day and is checked off the day the person does it, because nothing in it waits on other people or on time: "email 10 people...
 - step.hard: Doing the step means the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
 - stage.hard_first: The first open step of each stage is on the hard part (rule method.hard_first).
 - step.stop_reason: A stopped step or stage says why ("nobody on the waitlist answered in 2 weeks").
@@ -806,7 +806,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - aim.countable: The aim names something that can be counted (a number in a unit, read somewhere) or checked yes or no at the deadline: "15 paying customers", "run 10 km under 60 minutes", "launch v2 in the...
 - path.shape: A path has up to `max_tracks` tracks, each a different way to the same aim, each saying how it alone would reach the aim (`reach`).
 - path.nothing_ends_silently: A step or a stage ends as done or as stopped, never by disappearing.
-- step.concrete: The step is one concrete action that fits in a few focus blocks and ends with something checkable: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with...
+- step.concrete: The step is one concrete action that fits in a few focus blocks on one day and is checked off the day the person does it, because nothing in it waits on other people or on time: "email 10 people...
 - step.hard: Doing the step means the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
 - stage.hard_first: The first open step of each stage is on the hard part (rule method.hard_first).
 - step.done_note: A finished step or stage says what came back: who answered, how many, what number moved ("3 replied, 1 wants a call"), in the words of rule entry.concrete.
@@ -878,8 +878,8 @@ note or a meeting agenda belongs in the person's project, not here.
 #### step.concrete
 level: jev
 adjustable: threshold
-yes: The step is one concrete action that fits in a few focus blocks and ends with something checkable: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with the current CV".
-no: The step is a topic, an area or an open-ended activity with no checkable end: "do marketing", "work on the app", "think about pricing", "improve the CV".
+yes: The step is one concrete action that fits in a few focus blocks on one day and is checked off the day the person does it, because nothing in it waits on other people or on time: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with the current CV". Counting replies or results is its own later step with its day: "22 Dec: follow up with the writers who did not reply".
+no: The step is a topic, an area or an open-ended activity with no checkable end: "do marketing", "work on the app", "think about pricing", "improve the CV". Also no when the step bundles the action with waiting for what comes back, or spreads over several days, so it stays open after the work is done: "pitch 6 writers; count replies", "post a reel a day this week", "post the reel and count the views after 48 h".
 
 #### step.hard
 level: jev
@@ -1065,7 +1065,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - aim.countable: The aim names something that can be counted (a number in a unit, read somewhere) or checked yes or no at the deadline: "15 paying customers", "run 10 km under 60 minutes", "launch v2 in the...
 - path.shape: A path has up to `max_tracks` tracks, each a different way to the same aim, each saying how it alone would reach the aim (`reach`).
 - path.nothing_ends_silently: A step or a stage ends as done or as stopped, never by disappearing.
-- step.concrete: The step is one concrete action that fits in a few focus blocks and ends with something checkable: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with...
+- step.concrete: The step is one concrete action that fits in a few focus blocks on one day and is checked off the day the person does it, because nothing in it waits on other people or on time: "email 10 people...
 - step.hard: Doing the step means the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
 - stage.hard_first: The first open step of each stage is on the hard part (rule method.hard_first).
 - step.done_note: A finished step or stage says what came back: who answered, how many, what number moved ("3 replied, 1 wants a call"), in the words of rule entry.concrete.
@@ -1183,7 +1183,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - aim.countable: The aim names something that can be counted (a number in a unit, read somewhere) or checked yes or no at the deadline: "15 paying customers", "run 10 km under 60 minutes", "launch v2 in the...
 - path.shape: A path has up to `max_tracks` tracks, each a different way to the same aim, each saying how it alone would reach the aim (`reach`).
 - path.nothing_ends_silently: A step or a stage ends as done or as stopped, never by disappearing.
-- step.concrete: The step is one concrete action that fits in a few focus blocks and ends with something checkable: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with...
+- step.concrete: The step is one concrete action that fits in a few focus blocks on one day and is checked off the day the person does it, because nothing in it waits on other people or on time: "email 10 people...
 - step.hard: Doing the step means the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
 - stage.hard_first: The first open step of each stage is on the hard part (rule method.hard_first).
 - step.done_note: A finished step or stage says what came back: who answered, how many, what number moved ("3 replied, 1 wants a call"), in the words of rule entry.concrete.
@@ -1316,7 +1316,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - aim.countable: The aim names something that can be counted (a number in a unit, read somewhere) or checked yes or no at the deadline: "15 paying customers", "run 10 km under 60 minutes", "launch v2 in the...
 - path.shape: A path has up to `max_tracks` tracks, each a different way to the same aim, each saying how it alone would reach the aim (`reach`).
 - path.nothing_ends_silently: A step or a stage ends as done or as stopped, never by disappearing.
-- step.concrete: The step is one concrete action that fits in a few focus blocks and ends with something checkable: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with...
+- step.concrete: The step is one concrete action that fits in a few focus blocks on one day and is checked off the day the person does it, because nothing in it waits on other people or on time: "email 10 people...
 - step.hard: Doing the step means the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
 - stage.hard_first: The first open step of each stage is on the hard part (rule method.hard_first).
 - step.done_note: A finished step or stage says what came back: who answered, how many, what number moved ("3 replied, 1 wants a call"), in the words of rule entry.concrete.
@@ -1584,7 +1584,7 @@ They are for other situations. If one of them decides this write, answer "unsure
 - aim.countable: The aim names something that can be counted (a number in a unit, read somewhere) or checked yes or no at the deadline: "15 paying customers", "run 10 km under 60 minutes", "launch v2 in the...
 - path.shape: A path has up to `max_tracks` tracks, each a different way to the same aim, each saying how it alone would reach the aim (`reach`).
 - path.nothing_ends_silently: A step or a stage ends as done or as stopped, never by disappearing.
-- step.concrete: The step is one concrete action that fits in a few focus blocks and ends with something checkable: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with...
+- step.concrete: The step is one concrete action that fits in a few focus blocks on one day and is checked off the day the person does it, because nothing in it waits on other people or on time: "email 10 people...
 - step.hard: Doing the step means the hard part: asking, selling, sending, publishing, applying, calling, showing work to strangers.
 - stage.hard_first: The first open step of each stage is on the hard part (rule method.hard_first).
 - step.done_note: A finished step or stage says what came back: who answered, how many, what number moved ("3 replied, 1 wants a call"), in the words of rule entry.concrete.

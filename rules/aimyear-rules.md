@@ -1,5 +1,5 @@
 ---
-version: 2026-12-14.1
+version: 2026-12-16.1
 jev_min_confidence: 0.85
 min_session_minutes: 2
 max_entry_minutes: 960
@@ -172,8 +172,8 @@ level: jev
 adjustable: threshold
 when: path, plan
 ask: boolean
-yes: The step is one concrete action that fits in a few focus blocks and ends with something checkable: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with the current CV".
-no: The step is a topic, an area or an open-ended activity with no checkable end: "do marketing", "work on the app", "think about pricing", "improve the CV".
+yes: The step is one concrete action that fits in a few focus blocks on one day and is checked off the day the person does it, because nothing in it waits on other people or on time: "email 10 people from the waitlist", "publish the pricing post on dev.to", "apply to 2 roles with the current CV". Counting replies or results is its own later step with its day: "22 Dec: follow up with the writers who did not reply".
+no: The step is a topic, an area or an open-ended activity with no checkable end: "do marketing", "work on the app", "think about pricing", "improve the CV". Also no when the step bundles the action with waiting for what comes back, or spreads over several days, so it stays open after the work is done: "pitch 6 writers; count replies", "post a reel a day this week", "post the reel and count the views after 48 h".
 
 ### step.hard
 level: jev

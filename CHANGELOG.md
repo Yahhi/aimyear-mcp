@@ -2,6 +2,16 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.26.0 (v4): steps you check off the day you do them; the morning push replaces yesterday's (her notes, 2026-12-15 and 16).
+- **A step is checked off the day it is done** (rule step.concrete, rules 2026-12-16.1): one
+  action on one day that waits on nobody. "Pitch 6 writers; count replies" or "a reel a day this
+  week" are judged not concrete; counting replies is its own later step with its day. The /aim
+  skill says so where it writes steps.
+- **The morning push and the Sunday verdict replace the one still on the phone** (APNs collapse
+  id and Android tag `aimyear-morning`, `aimyear-week`), instead of piling up day after day.
+- **The web onboarding at app.aimyear.com** is let in from the browser (CORS); its calls are
+  logged as client `AimYear-web`.
+
 0.25.0 (v4): the pace line can start later, when the number only moves after a launch (her decision, 2026-12-14).
 - **`set_aim` takes `moves_from`** (YYYY-MM-DD): the day the aim's number is expected to start
   moving. Before it the verdict does not say "behind" for the number; from it the line runs from

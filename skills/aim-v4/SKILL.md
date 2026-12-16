@@ -119,7 +119,10 @@ the number; if no, the first stages are the preconditions (rule 3).
 each with a `reach`: how this track alone would reach the aim), the `stages` in order (2 to 6
 per track; countable with `metric` and `target`, or measured by their steps), and each stage's
 `steps`. Write steps for the current stages only. Steps are concrete and fit a few focus blocks
-("email 10 people from the waitlist", not "do marketing"); AimYear judges each one. When the
+on one day ("email 10 people from the waitlist", not "do marketing"), so the user checks one off
+the day they do it: waiting for replies or results is its own later step with its day ("22 Dec:
+follow up with those who did not reply"), never part of the step that sends. AimYear judges each
+one. When the
 answer warns that a stage starts with preparation, put the hard step first.
 
 When `get_brief` says a current stage has no open step, ask the user for its next step and
