@@ -1,0 +1,26 @@
+name: test-guard
+# Every pushed commit must not remove, weaken or skip tests unless the commit
+# explains it or carries a person's approval (scripts/test-guard). This is the
+# backstop for anything that got past the local hooks.
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: TypeScript 5 for reading the tests
+        run: npm install --prefix ~/.cache/test-guard --no-audit --no-fund --silent typescript@5
+      - name: The guard catches the cheats it should
+        run: python3 scripts/test-guard/selftest.py
+      - name: Check the pushed commits
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then BEFORE="$AFTER~1"; fi
+          python3 scripts/test-guard/test_guard.py range "$BEFORE..$AFTER"

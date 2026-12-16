@@ -1,0 +1,6 @@
+{
+  "test_globs": ["test/*.test.ts"],
+  "source_globs": ["src/*.ts"],
+  "runner_files": ["package.json", ".github/workflows/*.yml"],
+  "runner_patterns": ["--test", "\"test\"", "skip", "only", "continue-on-error"]
+}
