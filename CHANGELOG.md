@@ -2,6 +2,16 @@
 
 What changed for agents and apps that use the server. Newest first.
 
+0.27.0 (v4): a chat with AimYear in the app (her request, 2026-12-18).
+- **`POST /chat`** `{ messages: [{role: person|aimyear, text}], about?, language? }` answers
+  `{ result, speak, changed, tools }`. AimYear's own model (Claude Opus 5.5 at low effort through
+  Workload Identity Federation; `V4_CHAT_MODEL`, `V4_CHAT_EFFORT`) answers with the same tools an
+  agent has, run in-process as the person, so every write passes the gate. An allowlist: reads,
+  the plan, the path, the record, the vault; no timer, no deleting, no aim, settings or posting.
+  `about` is what the person long-pressed in the app ("Why?"). Pro or the free week (402
+  `pro_required`), at most `V4_CHAT_DAILY` messages a day (default 40; 429 `daily_limit`).
+  Each answer logs its model, rounds, tools and cost, never the words. docs/app-chat.md.
+
 0.26.0 (v4): steps you check off the day you do them; the morning push replaces yesterday's (her notes, 2026-12-15 and 16).
 - **A step is checked off the day it is done** (rule step.concrete, rules 2026-12-16.1): one
   action on one day that waits on nobody. "Pitch 6 writers; count replies" or "a reel a day this

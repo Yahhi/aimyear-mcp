@@ -48,6 +48,13 @@ export class MemoryV4Store implements V4Store {
   async saveDevice(d: DevicePatch) { this.devices.set(d.id, { ...(this.devices.get(d.id) ?? {}), ...structuredClone(d) } as V4Device); }
   async deleteDevice(id: string) { this.devices.delete(id); }
   async takeNudge(date: string) { if (this.nudgeDate === date) return false; this.nudgeDate = date; return true; }
+  chatTurns: { date: string; used: number } = { date: '', used: 0 };
+  async takeChatTurn(date: string, limit: number) {
+    const used = this.chatTurns.date === date ? this.chatTurns.used : 0;
+    if (used >= limit) return { taken: false, used };
+    this.chatTurns = { date, used: used + 1 };
+    return { taken: true, used: used + 1 };
+  }
   writes = 0;
   async takeOnboardingAi(limit: number) {
     if (this.onboardingAiUsed >= limit) return { taken: false, used: this.onboardingAiUsed };

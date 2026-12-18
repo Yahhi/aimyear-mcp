@@ -112,6 +112,8 @@ export interface V4Store {
   deleteDevice(id: string): Promise<void>;
   /** One nudge a day (docs/notifications.md): true, and marked, if none was sent on this local date. Atomic. */
   takeNudge(date: string): Promise<boolean>;
+  /** One message of the app's chat (src/v4/chat.ts) on this local date, up to `limit` a day. Atomic. */
+  takeChatTurn(date: string, limit: number): Promise<{ taken: boolean; used: number }>;
 }
 
 export const EMPTY_TIMER = (): Timer => ({ running: [], started_at: null, updated_at: '' });
@@ -158,6 +160,17 @@ export class FirestoreV4Store implements V4Store {
       if ((await tx.get(ref)).get('nudge_date') === date) return false;
       tx.set(ref, { nudge_date: date }, { merge: true });
       return true;
+    });
+  }
+
+  async takeChatTurn(date: string, limit: number) {
+    return this.db.runTransaction(async tx => {
+      const ref = this.user();
+      const cur = (await tx.get(ref)).get('chat_turns') as { date?: string; used?: number } | undefined;
+      const used = cur?.date === date ? Number(cur.used ?? 0) || 0 : 0;
+      if (used >= limit) return { taken: false, used };
+      tx.set(ref, { chat_turns: { date, used: used + 1 } }, { merge: true });
+      return { taken: true, used: used + 1 };
     });
   }
 

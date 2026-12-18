@@ -34,6 +34,7 @@ import { realClients, V4Posting, type PostingDeps } from './posting.js';
 import { v4Tick } from './tick.js';
 import { CaptureError, V4Capture } from './capture.js';
 import { V4IdeaSuggest } from './idea-suggest.js';
+import { ChatError, chatDailyFromEnv, chatModelFromEnv, readChatBody, V4Chat, type ChatModel } from './chat.js';
 import { readProposeBody, V4PathChange } from './path-change.js';
 import { googleSpeechFromEnv, SPEECH_MAX_BYTES, SpeechRefused, SpeechUnavailable, type SpeechToText } from './speech.js';
 import { armSchedules, type WeeklyDeps } from './weekly.js';
@@ -52,7 +53,7 @@ import { stylesEnabled } from './styles.js';
 import { registerV4Tools, V4_INSTRUCTIONS, V4_TOOL_NAMES } from './tools.js';
 
 /** v4's own release: above the old server's 0.16.0, recorded in surface-v4.lock.json (test/surface-v4.test.ts). */
-export const V4_VERSION = '0.26.0';
+export const V4_VERSION = '0.27.0';
 
 export function buildV4Server(svc: V4Service | null, who = '', account: V4Account | null = null, posting: V4Posting | null = null): McpServer {
   const server = new McpServer({ name: 'aimyear', version: V4_VERSION }, { instructions: V4_INSTRUCTIONS });
@@ -131,6 +132,10 @@ export interface V4AppOptions {
   emailOn?: boolean;
   /** Reasoned answers per account in the app's onboarding without Pro (V4_ONBOARDING_AI_QUOTA, default 30; 0 turns it off). */
   onboardingQuota?: number;
+  /** The app's chat (src/v4/chat.ts): tests pass a fake model; production Claude through WIF (null without it). */
+  chatModel?: ChatModel | null;
+  /** Chat messages per person per day (V4_CHAT_DAILY, default 40; 0 turns the chat off). */
+  chatDaily?: number;
 }
 
 /** True when a Bearer token on POST /tick is a Google-signed identity token of the scheduler's account. */
@@ -179,7 +184,7 @@ export function corsAllowed(origin: string, extra: string[] = []): boolean {
   try { return ['localhost', '127.0.0.1'].includes(new URL(origin).hostname); } catch { return false; }
 }
 
-export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey(), speech, v4Delete, onboardingQuota = onboardingQuotaFromEnv(), push, verifyTick = googleTickVerifier(baseUrl), emailOn = process.env.AIMYEAR_V4_EMAIL === '1' }: V4AppOptions) {
+export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey(), speech, v4Delete, onboardingQuota = onboardingQuotaFromEnv(), chatModel, chatDaily = chatDailyFromEnv(), push, verifyTick = googleTickVerifier(baseUrl), emailOn = process.env.AIMYEAR_V4_EMAIL === '1' }: V4AppOptions) {
   const postingDeps = () => posting ?? productionPosting();
   const pushDeps = () => push ?? productionPush();
   const accounts = () => accountBackend ?? firestoreAccountBackend();
@@ -392,6 +397,18 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
   app.post('/path/apply', signed(async (req, res, uid) => {
     res.set('Cache-Control', 'no-store');
     res.json(await new V4PathChange(svcFor(uid)).apply((req.body ?? {}).changes));
+  }));
+
+  // ---- the app's chat with AimYear (src/v4/chat.ts; docs/app-chat.md) ----
+  // POST /chat { messages: [{role: person|aimyear, text}], about?, language? } answers { result, speak,
+  // changed, tools }. Pro or the free week (402 pro_required); V4_CHAT_DAILY a day (429 daily_limit).
+  let realChat: ChatModel | null | undefined;
+  const chatModelOf = () => chatModel !== undefined ? chatModel : (realChat === undefined ? (realChat = chatModelFromEnv()) : realChat);
+  app.post('/chat', signed(async (req, res, uid) => {
+    res.set('Cache-Control', 'no-store');
+    const r = await new V4Chat(svcFor(uid), { model: chatModelOf(), dailyLimit: chatDaily }).send(readChatBody(req.body));
+    const code = (r as { code?: string }).code;
+    res.status(r.result === 'refused' ? (code === 'pro_required' ? 402 : code === 'daily_limit' ? 429 : code === 'chat_unavailable' ? 503 : 200) : 200).json(r);
   }));
 
   // ---- devices for pushes (src/v4/push.ts; docs/notifications.md): the app's Firebase sign-in only ----
