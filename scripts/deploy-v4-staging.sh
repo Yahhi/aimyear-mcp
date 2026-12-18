@@ -20,6 +20,14 @@
 #                  RevenueCat's API, then the v4 mirror (v4/main/users/{uid}/pro/main).
 # V4_POSTING=1     posting to WIP and Bluesky: AIMYEAR_SOCIAL_KEY (the secret of the same name,
 #                  as on the current service) seals the logins. Off: connect_social refuses.
+# The web page that connects WIP and Bluesky (src/v4/social-web.ts, GET /social): its links are
+#                  signed with the secret `social-link-secret` (always mounted). WIP's OAuth:
+#                  WIP_OAUTH_CLIENT_ID=<id> (not a secret) turns it on, with the secret
+#                  `wip-oauth-client-secret`; without it the page takes the WIP API key.
+#                  The app registered at wip.co/oauth/applications has the redirect URI
+#                  https://api.aimyear.com/social/wip/callback and the scopes public write.
+# OPENAI_APPS_CHALLENGE=<token>  the domain token from OpenAI's plugin dashboard (not a secret),
+#                  served at /.well-known/openai-apps-challenge.
 # V4_ONBOARDING_AI_QUOTA  reasoned answers per account in the app's onboarding without Pro
 #                  (docs/pricing.md, "Onboarding has its own AI allowance"). Default 30; 0 turns
 #                  it off. The app marks those calls with x-aimyear-context: onboarding.
@@ -57,10 +65,14 @@ ENV="$ENV;ANTHROPIC_SERVICE_ACCOUNT_ID=svac_01VanbEzt25gH1b31N8oMmWS;ANTHROPIC_W
 [ -n "${AIMYEAR_PRO_UIDS:-}" ] && ENV="$ENV;AIMYEAR_PRO_UIDS=$AIMYEAR_PRO_UIDS"
 ENV="$ENV;V4_ONBOARDING_AI_QUOTA=${V4_ONBOARDING_AI_QUOTA:-30}"
 ENV="$ENV;AIMYEAR_TICK_INVOKER=aimyear-tick-invoker@aimyear-app.iam.gserviceaccount.com"
+[ -n "${WIP_OAUTH_CLIENT_ID:-}" ] && ENV="$ENV;WIP_OAUTH_CLIENT_ID=$WIP_OAUTH_CLIENT_ID"
+[ -n "${OPENAI_APPS_CHALLENGE:-}" ] && ENV="$ENV;OPENAI_APPS_CHALLENGE=$OPENAI_APPS_CHALLENGE"
 [ "${V4_EMAIL:-}" = 1 ] && ENV="$ENV;AIMYEAR_V4_EMAIL=1;AWS_ROLE_ARN=arn:aws:iam::539247463479:role/aimyear-mcp-ses;AWS_REGION=us-east-1"
 
 SECRETS="AIMYEAR_TOKENS=aimyear-v4-tokens:latest,TYPESAFE_API_KEY=typesafe-api-key:latest,PROBLEMS_PUBLIC_KEY=PROBLEMS_PUBLIC_KEY:latest,REVENUECAT_SECRET_KEY=REVENUECAT_SECRET_KEY:latest"
 [ "${V4_POSTING:-}" = 1 ] && SECRETS="$SECRETS,AIMYEAR_SOCIAL_KEY=AIMYEAR_SOCIAL_KEY:latest"
+SECRETS="$SECRETS,SOCIAL_LINK_SECRET=social-link-secret:latest"
+[ -n "${WIP_OAUTH_CLIENT_ID:-}" ] && SECRETS="$SECRETS,WIP_OAUTH_CLIENT_SECRET=wip-oauth-client-secret:latest"
 
 # The service's own URL is the OAuth issuer, and it is only known once the service exists:
 # take it from an earlier deploy, else deploy once and set it in a second revision.

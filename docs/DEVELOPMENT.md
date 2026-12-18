@@ -355,3 +355,15 @@ problems.dev outbox and the v4 queue `v4/main/pending` (automatic WIP todos, wee
 The cutover plan is `docs/v4-cutover.md`; the migration of one person's old data is
 `scripts/v4-migrate.ts` (dry run by default).
 Tests: `test/v4-*.test.ts` (fakes for the store, JEV, Claude, the networks, SES and speech; no network).
+
+Connecting WIP and Bluesky (0.28.0, after OpenAI's plugin review of 2026-12-17, rule 4.2b): no MCP
+tool takes a login. The person connects on a web page of this service, `GET /social?t=<signed
+one-hour link>` (src/v4/social-web.ts), opened from the app's Account screen (`POST /social/link`)
+or from `connect_url` in a posting answer when nothing is connected. WIP goes through WIP's OAuth
+when `WIP_OAUTH_CLIENT_ID` and `WIP_OAUTH_CLIENT_SECRET` are set (redirect URI
+`https://api.aimyear.com/social/wip/callback`, scopes `public write`; an expired token is refreshed
+when the account is opened), else the page takes the WIP API key; Bluesky takes the handle and an
+app password on the page. Links are signed with `SOCIAL_LINK_SECRET` (secret `social-link-secret`).
+ChatGPT clients (user agent `openai-mcp`, or an OAuth client registered as ChatGPT) get no
+`get_pro_link` and instructions without it (rule 5.1), as on the current service.
+`/.well-known/openai-apps-challenge` serves `OPENAI_APPS_CHALLENGE`.

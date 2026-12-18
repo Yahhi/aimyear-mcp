@@ -85,10 +85,10 @@ true, speak in words, moves and days, never minutes or percentages.
 | `/aim recall <...>` | `recall` by words, kind, stage or person ("what did we say to Prisma?"). |
 | `/aim review` (day / week / month) | `get_review`: the facts, then the verdict and what to push first (Pro). |
 | `/aim week` | `describe_week` once, from the user's words: busy time (stored without titles), free blocks, meetings toward the aim (with titles). |
-| `/aim today lighter` | `describe_day` only when a day differs: lighter, fuller, none, or free blocks from your calendar. |
+| `/aim today lighter` | `describe_day` only when a day differs: lighter, fuller, none, or the day's free blocks as the user gives them. |
 | `/aim settings` | `get_settings` / `set_settings`: timezone, `tracking` (time, moves, quiet), `weekly_target`. |
 | `/aim post` | `get_post_draft`, show it, edit it with the user, then `add_post` only when they say Post. |
-| `/aim connect wip` / `bluesky` | `connect_social` (WIP API key; Bluesky handle and an app password, never the account password). `remove: true` disconnects. |
+| `/aim connect wip` / `bluesky` | No tool takes a login: the user connects or disconnects on the AimYear page (the `connect_url` a posting answer carries when nothing is connected) or in the app, Account. Never ask for a key or a password in the chat. |
 | `/aim public` | `set_settings` `public_work`: aim work and named projects post a WIP todo by themselves, 10 minutes later unless cancelled. `list_auto_posts` / `edit_auto_post` (cancel, or post at once in the user's words). |
 | `/aim agents` | `list_agents`; `delete_agent` only when the user asks to disconnect one. |
 | `/aim pro` | `get_pro_link`: a one-hour checkout link for the user's own account. After a `pro_required` answer, offer it once. |

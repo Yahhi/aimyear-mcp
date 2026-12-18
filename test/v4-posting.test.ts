@@ -31,7 +31,7 @@ function world(isPro = true) {
   return { ...s, pending, clients, posting };
 }
 
-test('connect_social: Pro only; the login is checked, sealed, and never returned', async () => {
+test('connect (from the web page): Pro only; the login is checked, sealed, and never returned', async () => {
   assert.equal((await world(false).posting.connect({ network: 'wip', api_key: 'k1' }) as any).code, 'pro_required');
   const w = world();
   assert.equal((await w.posting.connect({ network: 'bluesky', handle: 'val', app_password: 'my-real-password' }) as any).result, 'needs_changes');

@@ -48,11 +48,11 @@ async function call(network: Network, f: Fetch, url: string, init: RequestInit):
 // ---------- WIP (wip.co) ----------
 export const WIP_API = 'https://api.wip.co/v1';
 
-/** WIP with a personal API key. A post is a completed todo. */
+/** WIP with a personal API key, or an OAuth access token (v4's web connect). A post is a completed todo. */
 export function wipClient(f: Fetch = fetch): NetworkClient {
   return {
     async open(secret) {
-      const h = { Authorization: `Bearer ${secret.apiKey}`, Accept: 'application/json' };
+      const h = { Authorization: `Bearer ${secret.apiKey ?? secret.accessToken}`, Accept: 'application/json' };
       const me = await call('wip', f, `${WIP_API}/users/me`, { headers: h });
       return {
         handle: String(me?.username ?? me?.id ?? 'wip'),

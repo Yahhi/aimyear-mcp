@@ -2,8 +2,10 @@
  * Posting progress in public, v4 (docs/public-posting.md; proposals/backend-redesign.md,
  * "Account and sharing": carried over in behaviour). WIP and Bluesky, Pro only.
  *
- *  - connect_social: the login is checked against the network, sealed (src/social/crypto.ts)
- *    and stored under the v4 root; remove disconnects.
+ *  - connect: the login is checked against the network, sealed (src/social/crypto.ts) and
+ *    stored under the v4 root; remove disconnects. Called from the web page (src/v4/social-web.ts,
+ *    GET /social), never from an MCP tool: no tool takes a login (OpenAI rule 4.2b, 2026-12-18).
+ *    A WIP OAuth token that has expired is refreshed when the account is opened.
  *  - get_post_draft: the day's post written from the record and nothing else: the entries
  *    toward the aim in the person's words, the main step, routines, days this week. Bluesky gets
  *    one post (src/social/draft.ts), WIP one todo per project (aim work, public projects).
@@ -28,16 +30,22 @@ import { autoPendingId, type PendingQueue } from './pending.js';
 import { V4Plans } from './plan.js';
 import type { V4Service } from './service.js';
 import { type Entry, type Network, type V4AutoPost, type V4Settings } from './types.js';
+import type { SocialLink, WipTokens } from './social-web.js';
 
 const NAME: Record<Network, string> = { wip: 'WIP', bluesky: 'Bluesky' };
 export const PRO_ONLY = 'Posting your progress to WIP and Bluesky is part of AimYear Pro.';
-const proRefusal = () => refused(PRO_ONLY, { code: 'pro_required', speak: `${PRO_ONLY} get_pro_link gives a link to get it.` });
+// No link in the answer: the instructions say what to do with pro_required (ChatGPT clients get no get_pro_link).
+const proRefusal = () => refused(PRO_ONLY, { code: 'pro_required' });
 /** Never the network's words beyond a safe message (src/social/clients.ts makes them). */
 const safe = (e: unknown) => e instanceof NetworkError || (e as Error)?.name === 'SealError' ? (e as Error).message : 'it did not answer as expected';
 
 export interface PostingDeps {
   clients: Record<Network, NetworkClient>;
   pending: PendingQueue;
+  /** A fresh link to the web page where the person connects WIP and Bluesky (src/v4/social-web.ts); null when the page is off. */
+  connectLink?: (uid: string) => SocialLink | null;
+  /** Refreshes an expired WIP OAuth token (only when WIP's OAuth is set up). */
+  wipRefresh?: (refreshToken: string) => Promise<WipTokens>;
 }
 export const realClients = (): Record<Network, NetworkClient> => ({ wip: wipClient(), bluesky: blueskyClient() });
 
@@ -51,7 +59,15 @@ export class V4Posting {
 
   // ---------- connections ----------
 
-  async connect(a: { network: Network; api_key?: string; handle?: string; app_password?: string; remove?: boolean }): Promise<Reply> {
+  /** Where the person connects a network: the web page's link, for answers that need one. */
+  connectHint(): { speak: string; data: { connect_url?: string } } {
+    const link = this.deps.connectLink?.(this.uid) ?? null;
+    return link
+      ? { speak: `The person connects WIP or Bluesky on the AimYear page (connect_url, works for an hour) or in the app, Account.`, data: { connect_url: link.url } }
+      : { speak: 'The person connects WIP or Bluesky in the AimYear app, Account.', data: {} };
+  }
+
+  async connect(a: { network: Network; api_key?: string; handle?: string; app_password?: string; wip_oauth?: WipTokens; remove?: boolean }): Promise<Reply> {
     const store = this.k.store;
     if (a.remove) {
       const had = (await store.listSocial()).some(x => x.network === a.network);
@@ -60,7 +76,9 @@ export class V4Posting {
     }
     if (!(await this.pro())) return proRefusal();
     let secret: Record<string, string>;
-    if (a.network === 'wip') {
+    if (a.network === 'wip' && a.wip_oauth?.accessToken) {
+      secret = { accessToken: a.wip_oauth.accessToken, ...(a.wip_oauth.refreshToken ? { refreshToken: a.wip_oauth.refreshToken } : {}), ...(a.wip_oauth.expiresAt ? { expiresAt: a.wip_oauth.expiresAt } : {}) };
+    } else if (a.network === 'wip') {
       const key = a.api_key?.trim();
       if (!key) return needsChanges([{ field: 'api_key', problem: 'WIP needs the API key (wip.co, your settings, API).', example: 'wip_sk_...' }]);
       secret = { apiKey: key };
@@ -130,7 +148,8 @@ export class V4Posting {
     if (!hasAim || nothingToPost(facts)) return done(`Nothing recorded toward the aim ${date === localDate(this.k.now(), s.timezone) ? 'today' : `on ${date}`} yet, so there is no post. Ask what was done toward the aim and record it first (add_entry), then draft again.`, { date, bluesky: null, wip: [], connected, posted });
     const bluesky = buildDraft(facts, BLUESKY_MAX);
     const wip = buildWipTodos(facts.wip ?? [], WIP_MAX);
-    return done(`The draft for ${date}, from the record: show it to the person and post with add_post only when they say so, with their edits.${connected.length ? '' : ' No network is connected yet: connect_social first.'}`, { date, bluesky, wip, connected, posted });
+    const hint = connected.length ? null : this.connectHint();
+    return done(`The draft for ${date}, from the record: show it to the person and post with add_post only when they say so, with their edits.${hint ? ` No network is connected yet. ${hint.speak}` : ''}`, { date, bluesky, wip, connected, posted, ...(hint?.data ?? {}) });
   }
 
   // ---------- posting ----------
@@ -138,7 +157,17 @@ export class V4Posting {
   private async conn(network: Network) {
     const acc = (await this.k.store.listSocial()).find(x => x.network === network);
     if (!acc) return null;
-    return this.deps.clients[network].open(open(acc.secret, this.uid, network));
+    let secret = open(acc.secret, this.uid, network);
+    // A WIP OAuth token past its expiry: refresh it first and keep the new one, sealed again.
+    if (network === 'wip' && secret.accessToken && secret.expiresAt && secret.refreshToken && this.deps.wipRefresh
+      && Date.parse(secret.expiresAt) - 60_000 <= this.k.now().getTime()) {
+      try {
+        const t = await this.deps.wipRefresh(secret.refreshToken);
+        secret = { accessToken: t.accessToken, refreshToken: t.refreshToken ?? secret.refreshToken, ...(t.expiresAt ? { expiresAt: t.expiresAt } : {}) };
+        await this.k.store.saveSocial({ ...acc, secret: seal(secret, this.uid, network) });
+      } catch (e) { console.error('[v4 posting] WIP refresh failed', (e as Error).message); }
+    }
+    return this.deps.clients[network].open(secret);
   }
 
   /** Posts once per id: a record already posted (or being posted) is never sent again. */
@@ -150,7 +179,7 @@ export class V4Posting {
     await store.savePost({ id, date, network, status: 'posting', text, attemptAt, ...extra });
     try {
       const c = await this.conn(network);
-      if (!c) throw new NetworkError(network, 0, `${NAME[network]} is not connected: connect_social first.`);
+      if (!c) throw new NetworkError(network, 0, `${NAME[network]} is not connected: connect it on the AimYear page or in the app.`);
       const r = await c.post(text);
       await store.savePost({ id, date, network, status: 'posted', text, attemptAt, postId: r.id, ...(r.url ? { url: r.url } : {}), postedAt: this.k.now().toISOString(), ...extra });
       return { status: 'posted', url: r.url };
@@ -167,9 +196,9 @@ export class V4Posting {
     const date = await this.dateArg(a.date, s);
     if (!date) return needsChanges([{ field: 'date', problem: 'A post is for today or one of the last 7 days.', example: localDate(this.k.now(), s.timezone) }]);
     const connected = (await this.k.store.listSocial()).map(x => x.network);
-    if (!connected.length) return refused('No network is connected: connect_social first.', { code: 'not_connected' });
+    if (!connected.length) { const h = this.connectHint(); return { ...refused(`No network is connected. ${h.speak}`, { code: 'not_connected' }), ...h.data }; }
     const targets = (a.networks?.length ? a.networks : s.post_to?.length ? s.post_to : connected).filter(n => connected.includes(n));
-    if (!targets.length) return refused(`${(a.networks ?? []).map(n => NAME[n]).join(' and ')} not connected: connect_social first.`, { code: 'not_connected' });
+    if (!targets.length) { const h = this.connectHint(); return { ...refused(`${(a.networks ?? []).map(n => NAME[n]).join(' and ')} not connected. ${h.speak}`, { code: 'not_connected' }), ...h.data }; }
     const { facts, hasAim } = await this.facts(date, s);
     if (!a.text && !a.wip && (!hasAim || nothingToPost(facts))) return refused('Nothing recorded toward the aim that day, so there is nothing to post. Record what was done first (add_entry).', { code: 'nothing_to_post' });
     const results: { network: Network; key: string; status: string; url?: string; error?: string }[] = [];

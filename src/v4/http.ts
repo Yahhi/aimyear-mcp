@@ -15,10 +15,10 @@ import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelconte
 import { getAuth } from 'firebase-admin/auth';
 import { isPublicBody } from '../access.js';
 import { instrument, logRefused, type CallContext } from '../calllog.js';
-import { dropUnservedVersionHeader, looksLikeJwt, originAllowed, type VerifyIdToken } from '../http.js';
+import { dropUnservedVersionHeader, isChatGptClient, looksLikeJwt, originAllowed, type VerifyIdToken } from '../http.js';
 import { FirestoreOAuthProvider, SCOPE } from '../oauth.js';
 import * as problems from '../problems.js';
-import { firestoreAccountBackend, type AccountBackend } from '../account.js';
+import { agentName, firestoreAccountBackend, type AccountBackend } from '../account.js';
 import { checkoutConfig, checkoutCsp, checkoutInfoPage, checkoutPage, newNonce, PLAIN_CSP, verifyCheckoutToken, type CheckoutConfig } from '../checkout.js';
 import { paddleWebhookConfig, postReceipt, proPurchase, verifyPaddleSignature, type PaddleWebhookConfig } from '../paddle.js';
 import type { createPro } from '../pro.js';
@@ -31,6 +31,8 @@ import { OAuth2Client } from 'google-auth-library';
 import { v4Pro } from './pro.js';
 import { firestorePending } from './pending.js';
 import { realClients, V4Posting, type PostingDeps } from './posting.js';
+import { SOCIAL_CSP, socialInfoPage, socialLink, socialPage, socialWebConfig, verifySignedToken, wipAuthorizeUrl, wipExchange, wipRefresh, type SocialWebConfig } from './social-web.js';
+import { NETWORKS, type Network } from './types.js';
 import { v4Tick } from './tick.js';
 import { CaptureError, V4Capture } from './capture.js';
 import { V4IdeaSuggest } from './idea-suggest.js';
@@ -50,14 +52,14 @@ import { rules } from './rules.js';
 import { V4Service } from './service.js';
 import { FirestoreV4Store, firestoreStyles, v4Root } from './store.js';
 import { stylesEnabled } from './styles.js';
-import { registerV4Tools, V4_INSTRUCTIONS, V4_TOOL_NAMES } from './tools.js';
+import { registerV4Tools, V4_INSTRUCTIONS, V4_INSTRUCTIONS_NO_COMMERCE, V4_TOOL_NAMES } from './tools.js';
 
 /** v4's own release: above the old server's 0.16.0, recorded in surface-v4.lock.json (test/surface-v4.test.ts). */
-export const V4_VERSION = '0.27.0';
+export const V4_VERSION = '0.28.0';
 
-export function buildV4Server(svc: V4Service | null, who = '', account: V4Account | null = null, posting: V4Posting | null = null): McpServer {
-  const server = new McpServer({ name: 'aimyear', version: V4_VERSION }, { instructions: V4_INSTRUCTIONS });
-  registerV4Tools(server, svc, who, account, posting);
+export function buildV4Server(svc: V4Service | null, who = '', account: V4Account | null = null, posting: V4Posting | null = null, noCommerce = false): McpServer {
+  const server = new McpServer({ name: 'aimyear', version: V4_VERSION }, { instructions: noCommerce ? V4_INSTRUCTIONS_NO_COMMERCE : V4_INSTRUCTIONS });
+  registerV4Tools(server, svc, who, account, posting, noCommerce);
   return server;
 }
 
@@ -136,6 +138,10 @@ export interface V4AppOptions {
   chatModel?: ChatModel | null;
   /** Chat messages per person per day (V4_CHAT_DAILY, default 40; 0 turns the chat off). */
   chatDaily?: number;
+  /** The web page that connects WIP and Bluesky (src/v4/social-web.ts); null turns it off. */
+  socialWeb?: SocialWebConfig | null;
+  /** OPENAI_APPS_CHALLENGE: the token OpenAI's plugin dashboard fetches to verify the domain. */
+  openaiChallenge?: string;
 }
 
 /** True when a Bearer token on POST /tick is a Google-signed identity token of the scheduler's account. */
@@ -184,8 +190,18 @@ export function corsAllowed(origin: string, extra: string[] = []): boolean {
   try { return ['localhost', '127.0.0.1'].includes(new URL(origin).hostname); } catch { return false; }
 }
 
-export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey(), speech, v4Delete, onboardingQuota = onboardingQuotaFromEnv(), chatModel, chatDaily = chatDailyFromEnv(), push, verifyTick = googleTickVerifier(baseUrl), emailOn = process.env.AIMYEAR_V4_EMAIL === '1' }: V4AppOptions) {
-  const postingDeps = () => posting ?? productionPosting();
+export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, verifyIdToken = realVerify, serviceFor, accountBackend, pro, webhookAuth = process.env.REVENUECAT_WEBHOOK_AUTH, checkout = checkoutConfig(), paddleWebhook = paddleWebhookConfig(), emailOf, fetchFn = (...a) => fetch(...a), afterProChange, posting, weekly, unsubscribeKey: unsubKey = unsubscribeKey(), speech, v4Delete, onboardingQuota = onboardingQuotaFromEnv(), chatModel, chatDaily = chatDailyFromEnv(), push, verifyTick = googleTickVerifier(baseUrl), emailOn = process.env.AIMYEAR_V4_EMAIL === '1', socialWeb = socialWebConfig(), openaiChallenge = process.env.OPENAI_APPS_CHALLENGE }: V4AppOptions) {
+  // The posting deps, with the web page's link for answers and WIP's token refresh (src/v4/social-web.ts).
+  let withWeb: PostingDeps | null = null;
+  const postingDeps = (): PostingDeps => withWeb ??= (() => {
+    const base = posting ?? productionPosting();
+    const web = socialWeb;
+    return {
+      ...base,
+      connectLink: base.connectLink ?? (web ? (uid: string) => socialLink(baseUrl, web.key, uid, new Date()) : undefined),
+      wipRefresh: base.wipRefresh ?? (web?.wip ? (rt: string) => wipRefresh(web.wip!, rt, fetchFn) : undefined),
+    };
+  })();
   const pushDeps = () => push ?? productionPush();
   const accounts = () => accountBackend ?? firestoreAccountBackend();
   const proCheck = () => pro ?? v4Pro();
@@ -271,6 +287,89 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
       const nonce = newNonce();
       page(200, checkoutPage(checkout, uid, email, nonce), checkoutCsp(checkout.env, nonce));
     } catch (e) { console.error('[pro/checkout] failed', (e as Error).message); page(500, checkoutInfoPage('invalid')); }
+  });
+
+  // ---- OpenAI's plugin dashboard checks the domain by fetching this token as plain text ----
+  app.get('/.well-known/openai-apps-challenge', (_req, res) => {
+    const token = (openaiChallenge ?? '').trim();
+    if (!token) { res.status(404).type('text/plain').send('not set'); return; }
+    res.type('text/plain').set('Cache-Control', 'no-store').send(token);
+  });
+
+  // ---- Connecting WIP and Bluesky on the web (src/v4/social-web.ts): no MCP tool takes a login ----
+  const socialHtml = (res: express.Response, status: number, html: string) => {
+    res.status(status).set({
+      'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex',
+      'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': SOCIAL_CSP,
+    }).send(html);
+  };
+  const socialState = async (uid: string, token: string, message?: { kind: 'ok' | 'error'; text: string }) => {
+    const svc = svcFor(uid);
+    const [pro, accs] = await Promise.all([proOrFreeWeek(uid).catch(() => false), svc.kit().store.listSocial()]);
+    const connected: Partial<Record<Network, string>> = {};
+    for (const a of accs) connected[a.network] = a.handle;
+    return socialPage({ token, pro, connected, wipOAuth: !!socialWeb?.wip, message });
+  };
+  const linkUid = (t: unknown) => socialWeb ? verifySignedToken(socialWeb.key, 'social_connect:v1', t, new Date()) : null;
+  app.get('/social', async (req, res) => {
+    if (!socialWeb) { socialHtml(res, 404, socialInfoPage('off')); return; }
+    const uid = linkUid(req.query.t);
+    if (!uid) { socialHtml(res, 400, socialInfoPage('invalid')); return; }
+    try { socialHtml(res, 200, await socialState(uid, String(req.query.t))); }
+    catch (e) { console.error('[social] page failed', (e as Error).message); socialHtml(res, 500, socialInfoPage('invalid')); }
+  });
+  const form = express.urlencoded({ extended: false, limit: '8kb' });
+  const sameSite = (req: express.Request) => { const o = req.header('origin'); return !o || o === 'null' || o === baseUrl.origin; };
+  app.post('/social/connect', form, async (req, res) => {
+    if (!socialWeb) { socialHtml(res, 404, socialInfoPage('off')); return; }
+    const t = String(req.body?.t ?? ''), uid = linkUid(t);
+    if (!uid || !sameSite(req)) { socialHtml(res, 400, socialInfoPage('invalid')); return; }
+    const network = String(req.body?.network ?? '') as Network;
+    if (!NETWORKS.includes(network)) { socialHtml(res, 400, await socialState(uid, t, { kind: 'error', text: 'Choose WIP or Bluesky.' })); return; }
+    try {
+      const r = await new V4Posting(svcFor(uid), postingDeps()).connect(network === 'wip'
+        ? { network, api_key: String(req.body?.api_key ?? '').slice(0, 300) }
+        : { network, handle: String(req.body?.handle ?? '').slice(0, 253), app_password: String(req.body?.app_password ?? '').slice(0, 40) }) as { result: string; speak?: string; requests?: { problem: string }[] };
+      const ok = r.result === 'done';
+      const text = ok ? (r.speak ?? 'Connected.') : r.requests?.length ? r.requests.map(x => x.problem).join(' ') : (r.speak ?? 'Not connected.');
+      socialHtml(res, 200, await socialState(uid, t, { kind: ok ? 'ok' : 'error', text }));
+    } catch (e) { console.error('[social] connect failed', (e as Error).message); socialHtml(res, 500, await socialState(uid, t, { kind: 'error', text: 'Something went wrong. Try again.' })); }
+  });
+  app.post('/social/disconnect', form, async (req, res) => {
+    if (!socialWeb) { socialHtml(res, 404, socialInfoPage('off')); return; }
+    const t = String(req.body?.t ?? ''), uid = linkUid(t);
+    if (!uid || !sameSite(req)) { socialHtml(res, 400, socialInfoPage('invalid')); return; }
+    const network = String(req.body?.network ?? '') as Network;
+    if (!NETWORKS.includes(network)) { socialHtml(res, 400, socialInfoPage('invalid')); return; }
+    try {
+      const r = await new V4Posting(svcFor(uid), postingDeps()).connect({ network, remove: true }) as { speak?: string };
+      socialHtml(res, 200, await socialState(uid, t, { kind: 'ok', text: r.speak ?? 'Disconnected.' }));
+    } catch (e) { console.error('[social] disconnect failed', (e as Error).message); socialHtml(res, 500, socialInfoPage('invalid')); }
+  });
+  // WIP's OAuth: the page's button → wip.co (sign in, allow) → back here with a code.
+  app.get('/social/wip/start', (req, res) => {
+    const uid = linkUid(req.query.t);
+    if (!socialWeb || !uid) { socialHtml(res, 400, socialInfoPage('invalid')); return; }
+    const url = wipAuthorizeUrl(baseUrl, socialWeb, uid, new Date());
+    if (!url) { socialHtml(res, 404, socialInfoPage('off')); return; }
+    res.redirect(302, url);
+  });
+  app.get('/social/wip/callback', async (req, res) => {
+    const uid = socialWeb ? verifySignedToken(socialWeb.key, 'wip_state:v1', req.query.state, new Date()) : null;
+    if (!socialWeb?.wip || !uid) { socialHtml(res, 400, socialInfoPage('invalid')); return; }
+    const back = socialLink(baseUrl, socialWeb.key, uid, new Date());
+    const t = back ? new URL(back.url).searchParams.get('t') ?? '' : '';
+    if (typeof req.query.code !== 'string' || !req.query.code || req.query.code.length > 500) {
+      socialHtml(res, 200, await socialState(uid, t, { kind: 'error', text: 'WIP was not connected: the sign-in was cancelled or refused.' })); return;
+    }
+    try {
+      const tokens = await wipExchange(baseUrl, socialWeb.wip, req.query.code, fetchFn);
+      const r = await new V4Posting(svcFor(uid), postingDeps()).connect({ network: 'wip', wip_oauth: tokens }) as { result: string; speak?: string };
+      socialHtml(res, 200, await socialState(uid, t, { kind: r.result === 'done' ? 'ok' : 'error', text: r.speak ?? '' }));
+    } catch (e) {
+      console.error('[social] WIP callback failed', (e as Error).message);
+      socialHtml(res, 200, await socialState(uid, t, { kind: 'error', text: (e as Error).message.startsWith('WIP') ? (e as Error).message : 'WIP was not connected. Try again.' }));
+    }
   });
 
   app.use(express.json({ limit: '1mb' }));
@@ -404,6 +503,13 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
   // changed, tools }. Pro or the free week (402 pro_required); V4_CHAT_DAILY a day (429 daily_limit).
   let realChat: ChatModel | null | undefined;
   const chatModelOf = () => chatModel !== undefined ? chatModel : (realChat === undefined ? (realChat = chatModelFromEnv()) : realChat);
+  // POST /social/link: a fresh one-hour link to the page that connects WIP and Bluesky (the app's
+  // Account screen opens it in the browser). 404 when the page is off.
+  app.post('/social/link', signed(async (_req, res, uid) => {
+    const link = socialWeb ? socialLink(baseUrl, socialWeb.key, uid, new Date()) : null;
+    if (!link) { res.status(404).json({ error: 'not available', speak: 'Connecting WIP and Bluesky is not available right now.' }); return; }
+    res.set('Cache-Control', 'no-store').json(link);
+  }));
   app.post('/chat', signed(async (req, res, uid) => {
     res.set('Cache-Control', 'no-store');
     const r = await new V4Chat(svcFor(uid), { model: chatModelOf(), dailyLimit: chatDaily }).send(readChatBody(req.body));
@@ -477,7 +583,11 @@ export function createV4App({ tokens, baseUrl, extraOrigins = [], provider, veri
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     const base = signedIn ? svcFor(signedIn.uid) : null;
     const svc = base && inOnboarding(req, signedIn?.via) ? base.withOnboarding(onboardingQuota) : base;
-    const server = buildV4Server(svc, signedIn?.client ?? '', signedIn ? accountFor(signedIn.uid, signedIn.clientId) : null, svc ? new V4Posting(svc, postingDeps()) : null);
+    // ChatGPT (its user agent, or an OAuth client registered as ChatGPT) gets the no-commerce surface (rule 5.1).
+    let clientName: string | undefined;
+    if (signedIn?.via === 'oauth' && signedIn.clientId) { try { clientName = agentName((await oauth.clientsStore.getClient(signedIn.clientId))?.client_name); } catch { /* the user agent decides */ } }
+    const noCommerce = isChatGptClient(req.header('user-agent'), clientName);
+    const server = buildV4Server(svc, signedIn?.client ?? '', signedIn ? accountFor(signedIn.uid, signedIn.clientId) : null, svc ? new V4Posting(svc, postingDeps()) : null, noCommerce);
     instrument(transport, req.body, ctx);
     res.on('close', () => { transport.close().catch(() => {}); server.close().catch(() => {}); });
     await server.connect(transport);

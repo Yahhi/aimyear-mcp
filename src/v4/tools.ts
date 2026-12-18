@@ -29,15 +29,23 @@ The record: an entry is one fact of work that already happened. A move (add_entr
 
 The day: set_plan with exactly one main step toward the aim (what get_brief says to push first, or the next step of a current stage) and anything else the person likes; routines (set_routines) are added to each matching day by the server; edit_plan_item ticks an item or a routine (ticking is not the record: pass what, or add_entry).
 
-Posting progress in public (WIP, Bluesky; Pro): connect_social once; get_post_draft writes the day from the record; add_post publishes only when the person explicitly asks, with their edits. The one automatic post: work the person made public (set_settings public_work) queues a WIP todo that posts 10 minutes later unless cancelled (list_auto_posts, edit_auto_post). list_agents shows the AI apps connected to the account; delete_agent disconnects one, only when asked. A refusal with code pro_required: offer get_pro_link once.
+Posting progress in public (WIP, Bluesky; Pro): the person connects WIP or Bluesky once on the AimYear page or in the app (no tool takes a login; an answer carries connect_url when nothing is connected); get_post_draft writes the day from the record; add_post publishes only when the person explicitly asks, with their edits. The one automatic post: work the person made public (set_settings public_work) queues a WIP todo that posts 10 minutes later unless cancelled (list_auto_posts, edit_auto_post). list_agents shows the AI apps connected to the account; delete_agent disconnects one, only when asked. A refusal with code pro_required: offer get_pro_link once.
 
-The week's shape: describe_week once, from the person's words (busy time, free blocks, meetings toward the aim); describe_day only when a day differs (lighter, fuller, none, or free blocks from your own calendar). AimYear stores busy time without titles.
+The week's shape: describe_week once, from the person's words (busy time, free blocks, meetings toward the aim); describe_day only when a day differs (lighter, fuller, none, or the day's free blocks as the person gives them). AimYear stores busy time without titles.
 
 Every reply has result: done, done_with_changes (saved, but AimYear changed something: tell the person what changed), needs_changes (not saved: fix what requests lists and call again) or refused (say the reason; for off-topic content, belongs says where it goes instead). A well-formed request can still be refused by AimYear's reviewer. Every reply has speak: say it in your own words. When a result has quiet_numbers: true, speak in words, moves and days only, never minutes or percentages.
 
 The method behind these tools (a countable aim, stages by readiness, hard first, an honest record, a weekly target) is the prompt "aim", also the resource aimyear://skill/aim. If the client has no /aim skill for these tools, read it once per session.
 
 ${problems.INSTRUCTIONS}`;
+
+/**
+ * ChatGPT's plugin directory (rule 5.1) forbids checkout links and upgrade offers inside the
+ * plugin, as on the current service (src/tools.ts, INSTRUCTIONS_NO_COMMERCE): a ChatGPT client
+ * gets no get_pro_link and these instructions. Everything else is the same.
+ */
+export const V4_PRO_SENTENCE = 'A refusal with code pro_required: offer get_pro_link once.';
+export const V4_INSTRUCTIONS_NO_COMMERCE = V4_INSTRUCTIONS.replace(V4_PRO_SENTENCE, 'A refusal with code pro_required: say once that it is part of AimYear Pro, with no link and no offer to buy.');
 
 const area = z.enum(AREAS);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD in the person\'s timezone');
@@ -49,18 +57,25 @@ type Kind = 'read' | 'write' | 'idempotent' | 'destructive';
 const KINDS: Record<string, Kind> = {
   get_brief: 'read', list_entries: 'read', get_settings: 'read',
   add_entry: 'write', start_work: 'write', stop_work: 'write', pause_work: 'write',
-  edit_entry: 'idempotent', set_settings: 'idempotent', describe_week: 'destructive', describe_day: 'idempotent',
+  edit_entry: 'idempotent', set_settings: 'idempotent', describe_week: 'destructive', describe_day: 'destructive',
   delete_entry: 'destructive',
-  get_path: 'read', set_aim: 'idempotent', set_path: 'destructive', edit_step: 'write', edit_stage: 'write', record_progress: 'idempotent',
-  connect_social: 'idempotent', get_post_draft: 'read', add_post: 'write', list_auto_posts: 'read', edit_auto_post: 'write',
+  get_path: 'read', set_aim: 'destructive', set_path: 'destructive', edit_step: 'write', edit_stage: 'write', record_progress: 'destructive',
+  get_post_draft: 'read', add_post: 'write', list_auto_posts: 'read', edit_auto_post: 'write',
   list_agents: 'read', delete_agent: 'destructive', get_pro_link: 'read',
-  set_plan: 'idempotent', edit_plan_item: 'idempotent', get_routines: 'read', set_routines: 'destructive',
+  set_plan: 'destructive', edit_plan_item: 'idempotent', get_routines: 'read', set_routines: 'destructive',
   get_review: 'read', recall: 'read', remember: 'write', edit_memory: 'idempotent', forget: 'destructive',
 };
+/** Replace a whole value, so calling twice with the same arguments leaves the same result. */
+const SAME_TWICE = ['describe_week', 'set_path', 'set_aim', 'set_plan', 'describe_day', 'record_progress'];
+/**
+ * Reaches a public network (WIP, Bluesky): publishing, or finished work that can queue an
+ * automatic public WIP todo (OpenAI's review, rule 6.3, 2026-12-17).
+ */
+export const OPEN_WORLD = ['add_entry', 'stop_work', 'add_post', 'edit_auto_post'];
 const titleOf = (name: string) => name.split('_').map((w, i) => i === 0 ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
 const annotations = (name: string) => {
   const k = KINDS[name];
-  return { title: titleOf(name), readOnlyHint: k === 'read', destructiveHint: k === 'destructive', idempotentHint: k === 'read' || k === 'idempotent' || name === 'describe_week' || name === 'set_path', openWorldHint: false };
+  return { title: titleOf(name), readOnlyHint: k === 'read', destructiveHint: k === 'destructive', idempotentHint: k === 'read' || k === 'idempotent' || SAME_TWICE.includes(name), openWorldHint: OPEN_WORLD.includes(name) };
 };
 
 const text = (x: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x) }] });
@@ -85,7 +100,7 @@ function invalidReply(shape: Record<string, z.ZodTypeAny>, raw: unknown, issues:
 }
 
 /** svc is null for an anonymous caller: the tools are listed, and every call is refused. */
-export function registerV4Tools(server: McpServer, svc: V4Service | null, who = '', account: V4Account | null = null, posting: V4Posting | null = null) {
+export function registerV4Tools(server: McpServer, svc: V4Service | null, who = '', account: V4Account | null = null, posting: V4Posting | null = null, noCommerce = false) {
   // The SDK answers a schema mismatch with a bare "MCP error -32602" text. For v4's own tools the
   // arguments go on to the handler marked INVALID, and the answer is the envelope (needs_changes).
   const enveloped = new Set<string>();
@@ -158,7 +173,7 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
     days_off: z.array(z.enum(WEEKDAYS)).max(7).optional().describe('days the person does not work toward the aim, e.g. ["sat", "sun"]; [] clears them'),
   }, a => s.describeWeek(a));
 
-  t('describe_day', 'An optional change for one day (today by default, up to 14 days ahead): lighter, usual, fuller or none, and/or the day\'s free and busy blocks from your own calendar. Never a daily questionnaire: only when the day differs from the usual week.' + REVIEWED, {
+  t('describe_day', 'An optional change for one day (today by default, up to 14 days ahead): lighter, usual, fuller or none, and/or the day\'s free and busy blocks. Never a daily questionnaire: only when the day differs from the usual week.' + REVIEWED, {
     date: date.optional(), level: z.enum(DAY_LEVELS).nullable().optional(),
     blocks: z.array(z.object({ kind: blockKind, from: hhmm, to: hhmm, title })).max(60).nullable().optional(),
   }, a => s.describeDay(a));
@@ -294,13 +309,10 @@ export function registerV4Tools(server: McpServer, svc: V4Service | null, who = 
   const acc = () => { if (!account) throw new Error('no account service'); return account; };
   t('list_agents', 'The AI apps connected to this AimYear account (Claude, ChatGPT, the AimYear app and others), when each connected and was last active, and which one is this. Changes nothing.', {}, () => acc().listAgents());
   t('delete_agent', 'Disconnect one AI app from the account (client_id from list_agents), only when the person asks. It can no longer read or change their AimYear until it connects again.', { client_id: z.string().min(1).max(200) }, a => acc().deleteAgent(a.client_id));
-  t('get_pro_link', 'A link where the person buys AimYear Pro on the web, yearly or monthly, without the app. Use it when they ask how to get Pro, or after an answer said pro_required. The link is for this account only and works for an hour. With Pro already, it says so and gives no link. Changes nothing.', {}, () => acc().getProLink());
+  if (!noCommerce) t('get_pro_link', 'A link where the person buys AimYear Pro on the web, yearly or monthly, without the app. Use it when they ask how to get Pro, or after an answer said pro_required. The link is for this account only and works for an hour. With Pro already, it says so and gives no link. Changes nothing.', {}, () => acc().getProLink());
 
   // ---- posting progress in public (Pro) ----
   const post = () => { if (!posting) throw new Error('no posting service'); return posting; };
-  t('connect_social', 'Connect WIP (wip.co) or Bluesky so AimYear can post progress there (Pro), or disconnect one (remove: true). WIP: api_key from wip.co settings. Bluesky: handle and an app password (Settings, Privacy and security, App passwords), never the account password. The login is checked, stored encrypted and never shown again; if the person pastes a key into the chat, use it once and do not repeat it.', {
-    network: z.enum(NETWORKS), api_key: z.string().max(300).optional(), handle: z.string().max(253).optional(), app_password: z.string().max(40).optional(), remove: z.boolean().optional(),
-  }, a => post().connect(a));
   t('get_post_draft', 'The day\'s progress post (today by default, or one of the last 7 days), written from the record only: Bluesky gets one post, WIP one todo per project (aim work and the public projects). Show it to the person; post it with add_post only when they ask, with their edits (Pro). Changes nothing.', { date: date.optional() }, a => post().draft(a));
   t('add_post', 'Publish the day\'s progress, only when the person explicitly asks, with their edits: text for Bluesky (300 characters), wip for WIP todos (key from get_post_draft, 500 characters each). Without them, the draft is posted. networks default to settings post_to, else every connected one. One post per day, network and project: asking again never posts twice (Pro).', {
     date: date.optional(), networks: z.array(z.enum(NETWORKS)).optional(), text: z.string().max(2000).optional(),

@@ -1,8 +1,8 @@
 {
   "form": "mcp-surface/1",
-  "version": "0.27.0",
-  "sha256": "8945b9007f757d292352293d4cdd5e5c68bc1c29c067616345be3a1646d30284",
-  "tools": 36,
+  "version": "0.28.0",
+  "sha256": "5e8186cda18578f10e591f356ea46bd4952fcb356975a16f3e152136204a075d",
+  "tools": 35,
   "prompts": 1,
   "resources": 1
 }
