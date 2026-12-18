@@ -47,6 +47,13 @@ export interface PostingDeps {
   /** Refreshes an expired WIP OAuth token (only when WIP's OAuth is set up). */
   wipRefresh?: (refreshToken: string) => Promise<WipTokens>;
 }
+/** Compose windows with the day's text filled in: the person posts it by hand, with no login on
+ *  AimYear's side (X and Threads have no connection here; Bluesky works either way). */
+export function shareLinks(text: string): { bluesky: string; x: string; threads: string } {
+  const t = encodeURIComponent(text);
+  return { bluesky: `https://bsky.app/intent/compose?text=${t}`, x: `https://x.com/intent/post?text=${t}`, threads: `https://www.threads.com/intent/post?text=${t}` };
+}
+
 export const realClients = (): Record<Network, NetworkClient> => ({ wip: wipClient(), bluesky: blueskyClient() });
 
 const autoKey = (project: string | null) => project ? `project:${project.toLowerCase()}` : 'aim';
@@ -149,7 +156,8 @@ export class V4Posting {
     const bluesky = buildDraft(facts, BLUESKY_MAX);
     const wip = buildWipTodos(facts.wip ?? [], WIP_MAX);
     const hint = connected.length ? null : this.connectHint();
-    return done(`The draft for ${date}, from the record: show it to the person and post with add_post only when they say so, with their edits.${hint ? ` No network is connected yet. ${hint.speak}` : ''}`, { date, bluesky, wip, connected, posted, ...(hint?.data ?? {}) });
+    const share = `share_links open Bluesky, X or Threads with the post filled in, for the person to post by hand; after edits, put the new text, URL-encoded, after text= in the same links. X takes 280 characters.`;
+    return done(`The draft for ${date}, from the record: show it to the person. ${connected.length ? 'Post it with add_post only when they say so, with their edits; or ' : 'Nothing is connected, so add_post cannot post yet; '}${share}${hint ? ` To post from AimYear instead: ${hint.speak}` : ''}`, { date, bluesky, wip, connected, posted, share_links: shareLinks(bluesky), ...(hint?.data ?? {}) });
   }
 
   // ---------- posting ----------

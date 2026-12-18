@@ -367,3 +367,7 @@ app password on the page. Links are signed with `SOCIAL_LINK_SECRET` (secret `so
 ChatGPT clients (user agent `openai-mcp`, or an OAuth client registered as ChatGPT) get no
 `get_pro_link` and instructions without it (rule 5.1), as on the current service.
 `/.well-known/openai-apps-challenge` serves `OPENAI_APPS_CHALLENGE`.
+
+Manual sharing (0.28.1, her call 2026-12-18): `get_post_draft` returns `share_links`, compose windows on
+Bluesky, X and Threads with the day's text filled in, so a person posts by hand with no connection.
+WIP OAuth stays off (registering a WIP OAuth app needs WIP Pro); the page takes the WIP API key.

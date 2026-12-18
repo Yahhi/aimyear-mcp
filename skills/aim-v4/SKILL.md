@@ -87,7 +87,7 @@ true, speak in words, moves and days, never minutes or percentages.
 | `/aim week` | `describe_week` once, from the user's words: busy time (stored without titles), free blocks, meetings toward the aim (with titles). |
 | `/aim today lighter` | `describe_day` only when a day differs: lighter, fuller, none, or the day's free blocks as the user gives them. |
 | `/aim settings` | `get_settings` / `set_settings`: timezone, `tracking` (time, moves, quiet), `weekly_target`. |
-| `/aim post` | `get_post_draft`, show it, edit it with the user, then `add_post` only when they say Post. |
+| `/aim post` | `get_post_draft`, show it, edit it with the user, then give its `share_links` (Bluesky, X, Threads) to post by hand, or `add_post` to a connected network only when they say Post. |
 | `/aim connect wip` / `bluesky` | No tool takes a login: the user connects or disconnects on the AimYear page (the `connect_url` a posting answer carries when nothing is connected) or in the app, Account. Never ask for a key or a password in the chat. |
 | `/aim public` | `set_settings` `public_work`: aim work and named projects post a WIP todo by themselves, 10 minutes later unless cancelled. `list_auto_posts` / `edit_auto_post` (cancel, or post at once in the user's words). |
 | `/aim agents` | `list_agents`; `delete_agent` only when the user asks to disconnect one. |
@@ -167,7 +167,8 @@ the user disagrees, `edit_entry` with their correction.
 ## Posting in public (Pro)
 
 Never post without the user's explicit word. `get_post_draft` writes the day from the record
-only; the user edits it, then `add_post`. The one automatic post: work the user made public
+only; the user edits it, then posts it by hand from `share_links` (no connection needed;
+after edits, the new URL-encoded text goes after `text=`) or with `add_post` to a connected network. The one automatic post: work the user made public
 (`public_work`) queues a WIP todo when it is recorded; the answer says so. Tell the user once,
 and cancel it with `edit_auto_post` if they say no.
 

@@ -54,6 +54,9 @@ test('get_post_draft and add_post: from the record only, once per day and networ
   assert.match(d.bluesky, /Emailed 3 founders about a pilot; 1 replied\./);
   assert.match(d.bluesky, /Tracked with aimyear\.com$/);
   assert.equal(d.wip.length, 1);
+  assert.equal(d.share_links.bluesky, `https://bsky.app/intent/compose?text=${encodeURIComponent(d.bluesky)}`);
+  assert.match(d.share_links.x, /^https:\/\/x\.com\/intent\/post\?text=Emailed%203%20founders/);
+  assert.match(d.share_links.threads, /^https:\/\/www\.threads\.com\/intent\/post\?text=/);
   const p = await w.posting.post({}) as any;
   assert.deepEqual(p.results.map((x: any) => [x.network, x.status]), [['bluesky', 'posted'], ['wip', 'posted']]);
   const again = await w.posting.post({ text: 'something else' }) as any;
