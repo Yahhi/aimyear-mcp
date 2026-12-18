@@ -390,7 +390,7 @@ test('no network connected: nothing is posted and the user is told how to connec
   await withAim(ctx);
   const r = await ctx.social.post({ text: 'x' });
   assert.equal(r.ok, false);
-  assert.match(r.speak, /Connect WIP or Bluesky first/);
+  assert.match(r.speak, /connects WIP or Bluesky in the AimYear app \(Account\); no tool takes a login/);
 });
 
 // ---------- the evening offer ----------

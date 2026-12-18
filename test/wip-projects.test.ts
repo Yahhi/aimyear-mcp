@@ -365,3 +365,20 @@ test('the app: POST /social/post takes wip_todos, and add_social_account over /m
     assert.deepEqual(wip.posted, ['Fixed the paywall, finally #aimyear']);
   } finally { await new Promise<void>(r => server.close(() => r())); }
 });
+
+test('add_social_account is offered to the AimYear app only, never to an agent (OpenAI rule 4.2b)', async () => {
+  const app = createApp({
+    tokens: new Map([['tok', 'u1']]), baseUrl: new URL('http://localhost:1'), provider: { verifyAccessToken: async () => { throw new Error('no'); }, clientsStore: {} } as any,
+    storeFor: () => new FakeStore() as any, socialDeps: { clients: { wip: new FakeNet('wip', 'v'), bluesky: new FakeNet('bluesky', 'x') }, isPro: async () => true, matcher: null },
+    verifyIdToken: async () => ({ uid: 'u1', firebase: { sign_in_provider: 'google.com' } }),
+  });
+  let server!: Server;
+  await new Promise<void>(r => { server = app.listen(0, () => r()); });
+  const url = `http://localhost:${(server.address() as AddressInfo).port}`;
+  try {
+    const names = async (h: Record<string, string>) => ((await rpc(`${url}/mcp`, call(1, 'tools/list'), h)).json.result.tools as { name: string }[]).map(t => t.name);
+    assert.ok(!(await names({})).includes('add_social_account'), 'anonymous');
+    assert.ok(!(await names({ Authorization: 'Bearer tok' })).includes('add_social_account'), 'a static token (an agent)');
+    assert.ok((await names({ Authorization: 'Bearer eyJhbGciOiJSUzI1NiJ9.eyJ1aWQiOiJ1MSJ9.fake-signature-u1' })).includes('add_social_account'), 'the app');
+  } finally { await new Promise<void>(r => server.close(() => r())); }
+});

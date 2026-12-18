@@ -79,7 +79,6 @@ aim, plan, timer or history needs a sign-in. Anything not listed needs a sign-in
 | `delete_device` | auth | changes the signed-in person's data |
 | `list_agents` | auth | reads which agents are connected to the person's account (never their tokens) |
 | `delete_agent` | auth | disconnects one of the person's own agents |
-| `add_social_account` | auth | stores the person's own WIP or Bluesky login, encrypted |
 | `list_social_accounts` | auth | reads which networks the person connected (never the logins) |
 | `delete_social_account` | auth | deletes the person's saved network login |
 | `get_post_draft` | auth | drafts a post from the person's private record and reads their own feed |

@@ -28,14 +28,16 @@ const READ = ['get_goal', 'check_goal_draft', 'get_path', 'next_steps', 'get_com
   'get_now', 'list_sessions', 'find_gaps', 'summarize_day', 'summarize_week', 'find_leaks', 'get_settings', 'list_devices', 'list_social_accounts', 'get_post_draft', 'list_wip_projects',
   'get_insights', 'list_agents', 'list_moves', 'list_auto_posts', 'get_pro_link'];
 // Replaces a whole list or removes something: an earlier value is gone after the call.
-const DESTRUCTIVE = ['set_goal', 'set_levers', 'set_projects', 'set_milestones', 'set_tracks', 'set_commitments', 'set_routines', 'set_plan',
+const DESTRUCTIVE = ['record_progress', 'set_goal', 'set_levers', 'set_projects', 'set_milestones', 'set_tracks', 'set_commitments', 'set_routines', 'set_plan',
   'delete_step', 'delete_plan_item', 'delete_session', 'delete_move', 'delete_device', 'stop_timer', 'delete_social_account', 'delete_agent', 'delete_auto_post'];
 // Calling twice with the same arguments leaves the same result.
-const IDEMPOTENT = ['record_progress', 'edit_milestone', 'edit_step', 'edit_plan_item', 'set_day_mode', 'split_attention', 'edit_session', 'set_settings', 'add_device',
+const IDEMPOTENT = ['edit_milestone', 'edit_step', 'edit_plan_item', 'set_day_mode', 'split_attention', 'edit_session', 'set_settings', 'add_device',
   // Connecting again replaces the saved login; a day's post goes to each network once, however often it is called.
-  'add_social_account', 'add_post', 'edit_auto_post'];
+  'add_post', 'edit_auto_post'];
 // Reaches a network outside AimYear (WIP, Bluesky).
-const OPEN_WORLD = ['add_social_account', 'get_post_draft', 'add_post', 'list_wip_projects', 'edit_auto_post'];
+// Reaches a network outside AimYear (WIP, Bluesky); stop_session, stop_timer and add_move can queue an
+// automatic public WIP todo (OpenAI's review, rule 6.3, 2026-12-17).
+const OPEN_WORLD = ['get_post_draft', 'add_post', 'list_wip_projects', 'edit_auto_post', 'stop_session', 'stop_timer', 'add_move'];
 export function kindOf(name: string): Kind {
   if (READ.includes(name)) return 'read';
   if (DESTRUCTIVE.includes(name)) return 'destructive';
@@ -112,7 +114,7 @@ export const WAITING_TOOLS = ['get_now', 'get_goal', 'get_planning_context', 'ne
  * svc is null for an anonymous caller: the tools are listed, and every call is refused.
  * onTimer runs after each timer tool that succeeded (the Live Activity sync); it never fails the call.
  */
-export function registerTools(server: McpServer, maybeSvc: AimService | null, maybeSocial: SocialService | null = null, maybeAccount: AccountService | null = null, onTimer?: () => Promise<unknown>, offer?: ProOffer, who = '', noCommerce = false) {
+export function registerTools(server: McpServer, maybeSvc: AimService | null, maybeSocial: SocialService | null = null, maybeAccount: AccountService | null = null, onTimer?: () => Promise<unknown>, offer?: ProOffer, who = '', noCommerce = false, app = false) {
   const svc = maybeSvc as AimService;
   const social = maybeSocial as SocialService;
   const account = maybeAccount as AccountService;
@@ -319,7 +321,9 @@ export function registerTools(server: McpServer, maybeSvc: AimService | null, ma
   }
 
   // ---- posting progress in public (Pro) ----
-  t('add_social_account', 'Connect WIP (wip.co) or Bluesky so AimYear can post the day\'s progress there when the user says Post (Pro). WIP: api_key from wip.co settings. Bluesky: handle and an app password (Settings → Privacy and security → App passwords), never the account password. The login is checked, stored encrypted and never shown again. The app\'s connect screen usually calls this; if the user pastes a key into the chat, use it once and do not repeat it.', {
+  // The AimYear app's own connect screen only (its Firebase sign-in): no agent is offered a tool that
+  // takes a login (OpenAI's review, rule 4.2b, 2026-12-17).
+  if (app) t('add_social_account', 'Connect WIP (wip.co) or Bluesky so AimYear can post the day\'s progress there when the user says Post (Pro). WIP: api_key from wip.co settings. Bluesky: handle and an app password (Settings → Privacy and security → App passwords), never the account password. The login is checked, stored encrypted and never shown again. The app\'s connect screen usually calls this; if the user pastes a key into the chat, use it once and do not repeat it.', {
     network, api_key: z.string().min(8).max(512).optional().describe('WIP only'), handle: z.string().max(253).optional().describe('Bluesky only, e.g. name.bsky.social'), app_password: z.string().max(64).optional().describe('Bluesky only: xxxx-xxxx-xxxx-xxxx'),
   }, a => social.connect(a));
   t('list_social_accounts', 'Connected networks (handle, since when), which of them get progress posts, and whether the user has Pro. Never returns any key or password.', {}, () => social.listAccounts());

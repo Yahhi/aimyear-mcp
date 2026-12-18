@@ -73,7 +73,7 @@ on their AimYear account, on every device.
 | `/aim insights` (week / month) | `get_insights`: days toward the aim and moves, minutes per day on the aim, other work and life, the hard share, when hard work happens (the heatmap peak) and comebacks. |
 | `/aim agents` | `list_agents` shows the agents connected to the account (each session's `agent` says who started it). `delete_agent` disconnects one, only when the user asks for that one by name. |
 | `/aim post` | Post today's progress in public (Pro): `get_post_draft`, show it, let the user edit, then `add_post` only on their explicit yes. See below. |
-| `/aim connect wip` / `bluesky` | `add_social_account`; `list_social_accounts` shows what is connected, `delete_social_account` removes a login. Which networks get posts: `set_settings` `post_to`. |
+| `/aim connect wip` / `bluesky` | The user connects in the AimYear app (Account), never in the chat; `list_social_accounts` shows what is connected, `delete_social_account` removes a login. Which networks get posts: `set_settings` `post_to`. |
 
 **Timers are the user's call.** Start, pause or stop a live timer only when the user
 asks. Logging past time is always fine.
@@ -282,11 +282,8 @@ public. It is Pro; without Pro the tools say so, then say it once and move on.
 4. Read the result: a network where the user already posted that day themselves is
    skipped, and a day is never posted twice to the same network (a retry is safe).
 
-Connecting: WIP needs the user's API key (wip.co settings); Bluesky needs the handle and an
-**app password** (Settings → Privacy and security → App passwords), never the account
-password. The phone app's connect screen is the better place for these; if the user pastes
-one into the chat, pass it to `add_social_account` once and never repeat it back. No tool
-ever returns a saved key or password.
+Connecting: no tool takes a login. The user connects WIP or Bluesky in the AimYear app
+(Account). Never ask for a key or a password in the chat; no tool ever returns a saved one.
 
 WIP hashtags: once WIP is connected (and whenever a project is added), call
 `list_wip_projects`. Attach each WIP hashtag to the matching AimYear project with

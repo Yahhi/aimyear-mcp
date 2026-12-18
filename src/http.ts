@@ -43,7 +43,7 @@ import { sesSender } from './review/deliver.js';
 import { CARD_DIR, cardGonePage, cardMissingPage, cardPage } from './giftcard.js';
 
 /** Who is calling, for the record: the agent's name on sessions, and the OAuth client id. */
-export interface Caller { agent?: () => Promise<string | undefined>; clientId?: string; accountBackend?: AccountBackend; storeFor?: (uid: string) => Store; sendLive?: SendLive; proOffer?: ProOffer; noCommerce?: boolean }
+export interface Caller { agent?: () => Promise<string | undefined>; clientId?: string; accountBackend?: AccountBackend; storeFor?: (uid: string) => Store; sendLive?: SendLive; proOffer?: ProOffer; noCommerce?: boolean; /** The AimYear app (Firebase sign-in): only it gets add_social_account. */ app?: boolean }
 
 /**
  * ChatGPT's MCP client: "openai-mcp/1.0.0" in our request logs, or an OAuth client that registered
@@ -66,7 +66,7 @@ export function buildServer(uid: string | null, clientSessionId: string, workpla
   if (!uid) { registerTools(server, null, null, null, undefined, undefined, '', !!caller.noCommerce); return server; }
   const store = caller.storeFor ? caller.storeFor(uid) : new Store(uid);
   const svc = new AimService(store, clientSessionId, workplace, caller.agent);
-  registerTools(server, svc, new SocialService(store, svc, socialDeps), new AccountService(caller.accountBackend ?? firestoreAccountBackend(), uid, caller.clientId), () => syncLive(store, { send: caller.sendLive }), caller.proOffer, uid, !!caller.noCommerce);
+  registerTools(server, svc, new SocialService(store, svc, socialDeps), new AccountService(caller.accountBackend ?? firestoreAccountBackend(), uid, caller.clientId), () => syncLive(store, { send: caller.sendLive }), caller.proOffer, uid, !!caller.noCommerce, !!caller.app);
   return server;
 }
 
@@ -401,7 +401,7 @@ export function createApp({ tokens, baseUrl, provider, extraOrigins = [], social
     }
     const workplace = (req.header('x-aimyear-workplace') as Workplace) ?? 'mobile';
     const noCommerce = isChatGptClient(req.header('user-agent'), signedIn?.via === 'oauth' ? await signedIn.agent().catch(() => undefined) : undefined);
-    const caller: Caller = signedIn ? { agent: signedIn.agent, clientId: signedIn.clientId, accountBackend: accounts(), storeFor, sendLive, proOffer: proOffer(signedIn.uid, baseUrl, checkout, uid => proCheck().isPro(uid)), noCommerce } : { noCommerce };
+    const caller: Caller = signedIn ? { agent: signedIn.agent, clientId: signedIn.clientId, accountBackend: accounts(), storeFor, sendLive, proOffer: proOffer(signedIn.uid, baseUrl, checkout, uid => proCheck().isPro(uid)), noCommerce, app: signedIn.via === 'firebase' } : { noCommerce };
     const sessionLabel = signedIn ? `remote:${signedIn.client}` : 'anonymous';
 
     // 2026-07-28 traffic (src/modern.ts): the SDK 2.x handler, with skills. Everything else below, unchanged.

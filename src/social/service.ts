@@ -217,7 +217,7 @@ export class SocialService {
   async listWipProjects() {
     await this.requirePro();
     const acc = (await this.store.getSocialAccounts()).find(a => a.network === 'wip');
-    if (!acc) return { projects: [], speak: 'WIP is not connected yet: connect it first (add_social_account, network "wip").' };
+    if (!acc) return { projects: [], speak: 'WIP is not connected yet: the user connects it in the AimYear app (Account); no tool takes a login.' };
     let list;
     try { list = await (await this.openConn(acc)).projects?.() ?? []; } catch (e) { throw new AimError(`Couldn't read your WIP projects: ${safe(e)}`); }
     const goal = await this.store.getGoal();
@@ -435,7 +435,7 @@ export class SocialService {
     const accounts = await this.store.getSocialAccounts();
     const targets = this.targets(await this.store.getProfile(), accounts.map(a => a.network), input.networks);
     if (!targets.length) {
-      return { ok: false, date: d, text: text ?? null, results: [] as PostResult[], speak: accounts.length ? 'None of the chosen networks is connected, so nothing was posted.' : 'No network connected yet, so nothing was posted. Connect WIP or Bluesky first (add_social_account).' };
+      return { ok: false, date: d, text: text ?? null, results: [] as PostResult[], speak: accounts.length ? 'None of the chosen networks is connected, so nothing was posted.' : 'No network connected yet, so nothing was posted. The user connects WIP or Bluesky in the AimYear app (Account); no tool takes a login.' };
     }
     // The draft only when something has no text from the user.
     const made: { draft?: { text: string; wip: WipTodo[] } } = {};
